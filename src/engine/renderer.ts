@@ -12,6 +12,7 @@ import { BLEND_INDEX } from "./blend";
 import { getGpu, giveMaskTexture, T, takeMaskTexture, takeTileTexture } from "./context";
 import { onFreeComposite, type Doc, type Layer, type Stroke } from "./document";
 import { bindTarget, createTexture, deleteTexture } from "./gl";
+import { drawSelection, FULL, type Selection } from "./selection";
 import { Tile } from "./tile";
 
 let scratch: [WebGLTexture, WebGLTexture] | null = null;
@@ -47,6 +48,17 @@ function setQuad(u: Record<string, WebGLUniformLocation>, rect: [number, number,
   gl.uniform1f(u.u_flip, flip);
 }
 
+/** Binds the selection's mask for tile `idx` to texture unit 3 for the stroke shaders. */
+function bindSelection(u: Record<string, WebGLUniformLocation>, sel: Selection | null, idx: number) {
+  const { gl } = getGpu();
+  const t = sel ? sel.tiles[idx] : FULL;
+  gl.activeTexture(gl.TEXTURE3);
+  gl.bindTexture(gl.TEXTURE_2D, t && t !== FULL ? t : null);
+  gl.uniform1i(u.u_selKind, !sel ? 0 : t === FULL ? 1 : t ? 2 : 3);
+  // New textures are bound on the active unit when made: keep that away from the selection's.
+  gl.activeTexture(gl.TEXTURE0);
+}
+
 /** Layers that show something in tile `idx`, bottom first. */
 function contributors(doc: Doc, idx: number): Layer[] {
   const s = doc.stroke;
@@ -75,7 +87,9 @@ function stackInto(doc: Doc, idx: number, passes: Pass[], target: WebGLTexture) 
   gl.uniform1i(u.u_backdrop, 0);
   gl.uniform1i(u.u_src, 1);
   gl.uniform1i(u.u_stroke, 2);
+  gl.uniform1i(u.u_sel, 3);
   gl.uniform2f(u.u_origin, x, y);
+  if (passes.some((p) => p.strokeTex)) bindSelection(u, doc.selection, idx);
   let back: WebGLTexture | null = null;
   passes.forEach((pass, i) => {
     const to = i === passes.length - 1 ? target : i % 2 === 0 ? a : b;
@@ -170,6 +184,9 @@ export interface DrawOptions {
   width: number;
   height: number;
   dpr: number;
+  /** Moves the marching ants. */
+  antsPhase?: number;
+  quickMask?: boolean;
   checkerLight: [number, number, number];
   checkerDark: [number, number, number];
 }
@@ -230,6 +247,7 @@ export function drawView(doc: Doc, o: DrawOptions) {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
   gl.disable(gl.BLEND);
+  if (doc.selection) drawSelection(doc, doc.selection, o.width, o.height, o.dpr, o.antsPhase ?? 0, !!o.quickMask);
 }
 
 // ----- Brush -----
@@ -273,7 +291,10 @@ export function drawDabs(doc: Doc, stroke: Stroke, dabs: Float32Array, hardness:
   gl.uniform1f(g.dab.u.u_hardness, hardness);
   gl.uniform1i(g.dab.u.u_aliased, aliased ? 1 : 0);
   gl.bindBuffer(gl.ARRAY_BUFFER, g.dabBuffer);
+  const sel = doc.selection;
   for (const [idx, list] of perTile) {
+    // Nothing selected in this tile: the stroke can't change it.
+    if (sel && !sel.tiles[idx]) continue;
     let tex = stroke.tiles.get(idx);
     if (!tex) {
       tex = takeMaskTexture();
@@ -314,10 +335,14 @@ export function bakeStroke(doc: Doc, stroke: Stroke): Map<number, Tile | null> {
   gl.uniform1i(u.u_strokeMode, stroke.mode);
   gl.uniform4f(u.u_strokeColor, ...stroke.color);
   gl.uniform1f(u.u_strokeOpacity, stroke.opacity);
+  gl.uniform1i(u.u_sel, 3);
+  const sel = doc.selection;
   for (const [idx, mask] of stroke.tiles) {
     const src = layer.tiles[idx];
     if (!src && stroke.mode === 2) continue;
+    if (sel && !sel.tiles[idx]) continue;
     const tex = takeTileTexture();
+    bindSelection(u, sel, idx);
     bindTarget(gl, tex, T, T);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, src ? src.tex() : null);
@@ -327,6 +352,29 @@ export function bakeStroke(doc: Doc, stroke: Stroke): Map<number, Tile | null> {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     out.set(idx, new Tile(tex));
   }
+  return out;
+}
+
+/**
+ * Fills the selected part of `layer` with `color` (mode 1) or erases it (mode
+ * 2), all of it when nothing is selected. Returns the new tiles for a history step.
+ */
+export function fillSelection(doc: Doc, layer: Layer, mode: 1 | 2, color: [number, number, number, number]): Map<number, Tile | null> {
+  const { gl } = getGpu();
+  const stroke: Stroke = { layerId: layer.id, mode, color, opacity: 1, tiles: new Map() };
+  const sel = doc.selection;
+  for (let idx = 0; idx < doc.tileCount; idx++) {
+    if (sel && !sel.tiles[idx]) continue;
+    if (mode === 2 && !layer.tiles[idx]) continue;
+    const tex = takeMaskTexture();
+    bindTarget(gl, tex, T, T);
+    gl.clearColor(1, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    stroke.tiles.set(idx, tex);
+  }
+  const out = bakeStroke(doc, stroke);
+  for (const idx of stroke.tiles.keys()) doc.dirty.add(idx);
+  releaseStroke(stroke);
   return out;
 }
 

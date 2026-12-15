@@ -6,6 +6,7 @@
  */
 
 import { addLayer, deleteLayer, duplicateLayer, moveLayer, newLayer, nextLayerName, replaceLayers, reshape, setLayerProps, type Doc, type Layer } from "../engine/document";
+import { forgetSelection } from "./select";
 import { blankDoc, decode, docFromImage, encode, FORMAT_INFO, type ExportFormat } from "../engine/io";
 import { freeCompTexture, mergeTiles, transformTiles, type Affine } from "../engine/renderer";
 import { enforceBudget } from "../engine/tile";
@@ -86,6 +87,7 @@ export async function closeDoc(doc: Doc): Promise<boolean> {
   }
   const i = app.docs.indexOf(doc);
   app.docs.splice(i, 1);
+  forgetSelection(doc);
   doc.dispose(freeCompTexture);
   if (app.activeDocId === doc.id) app.activeDocId = app.docs[Math.min(i, app.docs.length - 1)]?.id ?? null;
   changed();

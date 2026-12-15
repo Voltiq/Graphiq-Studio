@@ -1,12 +1,21 @@
-import { Activity, Maximize, Minus, Plus, Scan } from "lucide-react";
+import { Activity, Maximize, Minus, Plus, Scan, Square, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite } from "lucide-react";
+import type { SelectMode } from "../engine/selection";
 import { formatZoom } from "../engine/view";
 import { icon } from "../lib/icons";
 import { t } from "../lib/i18n";
-import { activeDoc, bump, paintSettings, useApp } from "../state/app";
+import { activeDoc, app, bump, isSelectTool, paintSettings, useApp } from "../state/app";
 import { TOOLS } from "../state/commands";
 import { actualSize, fit, zoomStep } from "../state/viewport";
 import { Button, IconButton } from "./ui/Button";
-import { NumberField, Slider } from "./ui/Controls";
+import { Checkbox, NumberField, Segmented, Slider } from "./ui/Controls";
+
+const MODES: { value: SelectMode; icon: typeof Square; label: string; keys: string }[] = [
+  { value: "replace", icon: Square, label: "Replace", keys: "" },
+  { value: "add", icon: SquaresUnite, label: "Add (union)", keys: "Ctrl" },
+  { value: "subtract", icon: SquaresSubtract, label: "Subtract", keys: "Alt" },
+  { value: "intersect", icon: SquaresIntersect, label: "Intersect", keys: "Alt + right click" },
+  { value: "xor", icon: SquaresExclude, label: "Invert (xor)", keys: "Ctrl + right click" },
+];
 
 function Opt({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -77,6 +86,74 @@ export function OptionBar() {
             </>
           )}
           {a.tool === "pencil" && <span className="opt-hint">{t("Hard pixels, no smoothing: for pixel art and masks.")}</span>}
+        </>
+      )}
+
+      {isSelectTool(a.tool) && (
+        <>
+          <Opt label={t("Mode")}>
+            <Segmented
+              size="compact"
+              label={t("Selection mode")}
+              value={a.select.mode}
+              onChange={(mode) => ((app.select.mode = mode), bump())}
+              options={MODES.map((m) => ({
+                value: m.value,
+                label: <m.icon size={15} aria-hidden="true" />,
+                tooltip: m.keys ? `${t(m.label)} · ${m.keys}` : t(m.label),
+              }))}
+            />
+          </Opt>
+          {a.tool === "magic-wand" ? (
+            <>
+              <Opt label={t("Tolerance")}>
+                <Slider
+                  className="opt-slider"
+                  label={t("Tolerance")}
+                  value={Math.round(a.wand.tolerance * 100)}
+                  min={0}
+                  max={100}
+                  defaultValue={35}
+                  format={(v) => `${v}%`}
+                  onChange={(v) => ((app.wand.tolerance = v / 100), bump())}
+                />
+                <output className="opt-value">{pct(a.wand.tolerance)}</output>
+              </Opt>
+              <Checkbox checked={a.wand.global} onChange={(v) => ((app.wand.global = v), bump())}>
+                {t("Global")}
+              </Checkbox>
+              <Checkbox checked={a.wand.sampleImage} onChange={(v) => ((app.wand.sampleImage = v), bump())}>
+                {t("Sample image")}
+              </Checkbox>
+            </>
+          ) : (
+            <>
+              {a.tool === "select-lasso" && (
+                <Segmented
+                  size="compact"
+                  label={t("Lasso")}
+                  value={a.select.lasso}
+                  onChange={(v) => ((app.select.lasso = v), bump())}
+                  options={[
+                    { value: "freehand", label: t("Freehand") },
+                    { value: "polygon", label: t("Polygon") },
+                  ]}
+                />
+              )}
+              {a.tool !== "select-rect" && (
+                <Checkbox checked={a.select.antialias} onChange={(v) => ((app.select.antialias = v), bump())}>
+                  {t("Smooth edges")}
+                </Checkbox>
+              )}
+            </>
+          )}
+          <span className="opt-hint">
+            {a.tool === "magic-wand"
+              ? t("Shift+click selects matching colours everywhere.")
+              : a.tool === "select-lasso" && a.select.lasso === "polygon"
+                ? t("Click the corners; double-click or Enter closes, Esc cancels.")
+                : t("Shift keeps a square or circle. Ctrl adds, Alt subtracts.")}
+          </span>
         </>
       )}
 

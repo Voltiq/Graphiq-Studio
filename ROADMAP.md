@@ -40,7 +40,7 @@ a released version with its own `CHANGELOG.md` section.
 ### Project
 - [x] Public repository `Voltiq/Graphiq-Studio`, MIT license; the web version renamed to `Graphiq-Studio-Web`
 - [x] Tauri 2 + React 19 + TypeScript + Vite scaffold; Rust 2021 backend
-- [ ] CI (type check, vitest, `cargo test`, release build) and a release workflow for `vX.Y.Z` tags: NSIS
+- [x] CI (type check, vitest, `cargo test`, release build) and a release workflow for `vX.Y.Z` tags: NSIS
       installer, signed update files and `latest.json`
 - [x] `scripts/bump.mjs` and `npm run installer` (local installer into `release\`)
 
@@ -93,18 +93,22 @@ test build driven with real input over the WebView debug port):
 | Idle with an image open | the frame loop sleeps: no work until something changes |
 
 ## v0.2 — Selections
-- [ ] Rectangle, Ellipse, Lasso (freehand and polygon), Magic Wand (`S` cycles, `Shift+S` backwards)
-- [ ] Modes: replace, add (`Ctrl`), subtract (`Alt`), intersect, invert (xor); `Shift` square / circle
-- [ ] Marching ants on the GPU; selection as an 8-bit mask, so soft edges are real
-- [ ] Select all (`Ctrl+A`), deselect (`Ctrl+D`), invert (`Ctrl+I`), reselect
+- [x] Rectangle, Ellipse, Lasso (freehand and polygon), Magic Wand (`S` cycles, `Shift+S` backwards)
+- [x] Modes: replace, add (`Ctrl`), subtract (`Alt`), intersect, invert (xor); `Shift` square / circle
+- [x] Marching ants on the GPU; selection as an 8-bit mask, so soft edges are real
+- [x] Select all (`Ctrl+A`), deselect (`Ctrl+D`), invert (`Ctrl+I`), reselect
 - [ ] Feather, expand, contract, border, smooth; select colour range (fuzziness, live preview)
 - [ ] Quick mask (`Q`): paint a selection with any brush
-- [ ] Painting, fills, erasing and adjustments stay inside the selection
+- [ ] Painting, fills, erasing and adjustments stay inside the selection (painting, fills and erasing: done)
 - [ ] Move pixels (`M`) and move selection (`M` again): drag, nudge with arrows (1 px / `Ctrl` 10 px),
       scale with handles (`Shift` keep ratio, `Alt` from centre), rotate (`Shift` 15°)
 - [ ] Cut, copy, copy merged, paste, paste into new layer, paste into new image (Windows clipboard)
-- [ ] Delete erases the selection, `Backspace` fills it with the primary colour
-- [ ] Crop to selection (`Ctrl+Shift+X`)
+- [x] Delete erases the selection, `Backspace` fills it with the primary colour
+- [x] Crop to selection (`Ctrl+Shift+X`)
+
+**Measured for v0.2.0** (8000 × 6000, test build, real input): magic wand 0.56 s connected over most of
+the image, 0.44 s global; fill 60 ms; select all, invert, undo 13 ms; crop 180 ms. With a selection on
+screen and nothing else happening, the marching ants cost under 1 % of one core.
 
 ## v0.3 — Adjustments
 - [ ] Live, GPU-previewed dialogs with before / after toggle and reset:

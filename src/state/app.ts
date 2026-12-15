@@ -8,8 +8,30 @@
 
 import { useSyncExternalStore } from "react";
 import type { Doc } from "../engine/document";
+import type { SelectMode } from "../engine/selection";
 
-export type ToolId = "brush" | "pencil" | "eraser" | "picker" | "pan" | "zoom";
+export type ToolId = "select-rect" | "select-lasso" | "select-ellipse" | "magic-wand" | "brush" | "pencil" | "eraser" | "picker" | "pan" | "zoom";
+
+export const SELECT_TOOLS: ToolId[] = ["select-rect", "select-lasso", "select-ellipse", "magic-wand"];
+export const isSelectTool = (tool: ToolId) => SELECT_TOOLS.includes(tool);
+
+export interface SelectSettings {
+  /** What a new shape does to the selection when no key is held. */
+  mode: SelectMode;
+  /** Smooth edges for the ellipse and lasso. */
+  antialias: boolean;
+  /** Freehand: drag the outline. Polygon: click the corners, double-click or Enter to close. */
+  lasso: "freehand" | "polygon";
+}
+
+export interface WandSettings {
+  /** 0–1: how far a colour may be from the one clicked. */
+  tolerance: number;
+  /** Every matching pixel, not just the connected ones. */
+  global: boolean;
+  /** Look at the whole image instead of the active layer. */
+  sampleImage: boolean;
+}
 
 export interface Rgba {
   r: number;
@@ -68,6 +90,8 @@ const savedTools = load(TOOLS_KEY, {
   primary: { r: 17, g: 19, b: 24, a: 1 } as Rgba,
   secondary: { r: 255, g: 255, b: 255, a: 1 } as Rgba,
   recent: [] as string[],
+  select: { mode: "replace", antialias: true, lasso: "freehand" } as SelectSettings,
+  wand: { tolerance: 0.35, global: false, sampleImage: false } as WandSettings,
 });
 
 export const app = {
@@ -84,6 +108,10 @@ export const app = {
   brush: { ...DEFAULT_BRUSH, ...savedTools.brush },
   eraser: { ...DEFAULT_BRUSH, ...savedTools.eraser },
   pencil: { ...DEFAULT_BRUSH, ...savedTools.pencil },
+  select: Object.assign({ mode: "replace", antialias: true, lasso: "freehand" } as SelectSettings, savedTools.select),
+  wand: Object.assign({ tolerance: 0.35, global: false, sampleImage: false } as WandSettings, savedTools.wand),
+  /** Quick mask: the selection shows as a red tint and painting edits it. */
+  quickMask: false,
   prefs: load(PREFS_KEY, DEFAULT_PREFS),
 };
 
@@ -103,7 +131,16 @@ function persist() {
     localStorage.setItem(PREFS_KEY, JSON.stringify(app.prefs));
     localStorage.setItem(
       TOOLS_KEY,
-      JSON.stringify({ brush: app.brush, eraser: app.eraser, pencil: app.pencil, primary: app.primary, secondary: app.secondary, recent: app.recentColors }),
+      JSON.stringify({
+        brush: app.brush,
+        eraser: app.eraser,
+        pencil: app.pencil,
+        primary: app.primary,
+        secondary: app.secondary,
+        recent: app.recentColors,
+        select: app.select,
+        wand: app.wand,
+      }),
     );
   } catch {
     // Not fatal.

@@ -9,6 +9,8 @@ import { toast } from "../lib/toast";
 import { activeDoc, app, bump, paintSettings, rememberColor, type Rgba } from "../state/app";
 import { afterEdit, changed } from "../state/editor";
 import { pointer } from "../state/pointer";
+import { selectCommands, selectEllipse, selectLasso, selectRect, selectWand } from "../state/select";
+import type { SelectMode } from "../engine/selection";
 import { invalidate, onViewChange, setView, stepAnimation, takeInvalidation, targetView, viewport, zoomStep } from "../state/viewport";
 
 const CHECKER = {
@@ -19,7 +21,42 @@ const CHECKER = {
 type Drag =
   | { kind: "pan"; x: number; y: number; vx: number; vy: number }
   | { kind: "paint"; session: StrokeSession; label: string; icon: string }
-  | { kind: "pick"; target: "primary" | "secondary"; composite: boolean };
+  | { kind: "pick"; target: "primary" | "secondary"; composite: boolean }
+  | { kind: "marquee"; shape: "rect" | "ellipse"; x0: number; y0: number; x1: number; y1: number; square: boolean; mode: SelectMode }
+  | { kind: "lasso"; points: [number, number][]; mode: SelectMode }
+  | { kind: "polygon"; points: [number, number][]; mode: SelectMode; hover: [number, number] | null };
+
+/** The selection mode for a click: Ctrl adds, Alt subtracts; with the right button Ctrl inverts and Alt intersects (Paint.NET). */
+function modeFor(e: { ctrlKey: boolean; altKey: boolean; button: number }): SelectMode {
+  const right = e.button === 2;
+  if (e.ctrlKey) return right ? "xor" : "add";
+  if (e.altKey) return right ? "intersect" : "subtract";
+  return app.select.mode;
+}
+
+/** A marquee's rectangle in image pixels, squared when asked, with whole-pixel corners for the rectangle. */
+function marqueeRect(g: Extract<Drag, { kind: "marquee" }>) {
+  let dx = g.x1 - g.x0;
+  let dy = g.y1 - g.y0;
+  if (g.square) {
+    const m = Math.max(Math.abs(dx), Math.abs(dy));
+    dx = Math.sign(dx || 1) * m;
+    dy = Math.sign(dy || 1) * m;
+  }
+  let x = Math.min(g.x0, g.x0 + dx);
+  let y = Math.min(g.y0, g.y0 + dy);
+  let w = Math.abs(dx);
+  let h = Math.abs(dy);
+  if (g.shape === "rect") {
+    const x2 = Math.round(x + w);
+    const y2 = Math.round(y + h);
+    x = Math.round(x);
+    y = Math.round(y);
+    w = x2 - x;
+    h = y2 - y;
+  }
+  return { x, y, w, h };
+}
 
 /**
  * The canvas: draws the active document on the GPU every frame something
@@ -29,6 +66,7 @@ export function Viewport({ doc }: { doc: Doc }) {
   const host = useRef<HTMLDivElement>(null);
   const shadow = useRef<HTMLDivElement>(null);
   const cursor = useRef<HTMLDivElement>(null);
+  const outline = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
   const [glError, setGlError] = useState<string | null>(null);
 
@@ -73,6 +111,9 @@ export function Viewport({ doc }: { doc: Doc }) {
   useEffect(() => {
     let raf = 0;
     let idle = 0;
+    let antsPhase = 0;
+    let antsTimer = 0;
+    const ANTS_MS = 60;
     const frame = (now: number) => {
       raf = 0;
       const d = activeDoc();
@@ -85,9 +126,34 @@ export function Viewport({ doc }: { doc: Doc }) {
       }
       idle = draw || d.dirty.size ? 0 : idle + 1;
       if (idle < 30) raf = requestAnimationFrame(frame);
+      // Marching ants: the dash moves a pixel every 60 ms while there is a selection. When nothing
+      // else is happening the loop sleeps and a timer wakes it for the next step, rather than running every frame.
+      const ants = !!d.selection && !app.quickMask;
+      if (ants) {
+        const phase = Math.floor(now / ANTS_MS);
+        if (phase !== antsPhase) {
+          antsPhase = phase;
+          draw = true;
+        }
+        if (!raf && !antsTimer) {
+          antsTimer = window.setTimeout(() => {
+            antsTimer = 0;
+            if (!raf) raf = requestAnimationFrame(frame);
+          }, ANTS_MS - (now % ANTS_MS) + 1);
+        }
+      }
       if (!draw || !d.view) return;
       const theme = document.documentElement.dataset.theme === "light" ? CHECKER.light : CHECKER.dark;
-      drawView(d, { width: viewport.width, height: viewport.height, dpr: viewport.dpr, checkerLight: theme.light, checkerDark: theme.dark });
+      drawView(d, {
+        width: viewport.width,
+        height: viewport.height,
+        dpr: viewport.dpr,
+        checkerLight: theme.light,
+        checkerDark: theme.dark,
+        antsPhase,
+        quickMask: app.quickMask,
+      });
+      drawOutline(d);
       placeShadow(d);
     };
     frames.wake = () => {
@@ -97,6 +163,7 @@ export function Viewport({ doc }: { doc: Doc }) {
     frames.wake();
     return () => {
       cancelAnimationFrame(raf);
+      window.clearTimeout(antsTimer);
       frames.wake = () => {};
     };
   }, []);
@@ -109,9 +176,14 @@ export function Viewport({ doc }: { doc: Doc }) {
     return onViewChange(() => placeShadow(activeDoc()));
   }, [doc]);
 
+  const shadowKey = useRef("");
   function placeShadow(d: Doc | null) {
     const el = shadow.current;
     if (!el || !d?.view) return;
+    // Only when the view moved: writing the same styles still costs a style pass.
+    const key = `${Math.round(d.view.x)},${Math.round(d.view.y)},${d.view.zoom},${d.width},${d.height},${viewport.dpr}`;
+    if (key === shadowKey.current) return;
+    shadowKey.current = key;
     const k = 1 / viewport.dpr;
     el.style.transform = `translate(${Math.round(d.view.x) * k}px, ${Math.round(d.view.y) * k}px)`;
     el.style.width = `${d.width * d.view.zoom * k}px`;
@@ -143,13 +215,72 @@ export function Viewport({ doc }: { doc: Doc }) {
     el.classList.toggle("is-tiny", size < 6);
   }
 
+  /** The shape being drawn by a selection tool, as a dashed outline over the canvas. */
+  function drawOutline(d: Doc) {
+    const el = outline.current;
+    const g = drag.current;
+    if (!el) return;
+    if (!d.view || !g || (g.kind !== "marquee" && g.kind !== "lasso" && g.kind !== "polygon")) {
+      if (el.classList.contains("is-drawing")) {
+        el.classList.remove("is-drawing");
+        el.querySelectorAll("path").forEach((p) => p.setAttribute("d", ""));
+      }
+      return;
+    }
+    const k = 1 / viewport.dpr;
+    const v = d.view;
+    const sx = (x: number) => ((v.x + x * v.zoom) * k).toFixed(1);
+    const sy = (y: number) => ((v.y + y * v.zoom) * k).toFixed(1);
+    let path = "";
+    if (g.kind === "lasso" || g.kind === "polygon") {
+      const pts = g.kind === "polygon" && g.hover ? [...g.points, g.hover] : g.points;
+      path = pts.map(([x, y], i) => `${i ? "L" : "M"}${sx(x)} ${sy(y)}`).join("");
+      if (pts.length > 2) path += "Z";
+    } else {
+      const r = marqueeRect(g);
+      if (g.shape === "rect") path = `M${sx(r.x)} ${sy(r.y)}H${sx(r.x + r.w)}V${sy(r.y + r.h)}H${sx(r.x)}Z`;
+      else {
+        const rx = ((r.w / 2) * v.zoom * k).toFixed(1);
+        const ry = ((r.h / 2) * v.zoom * k).toFixed(1);
+        const cy = sy(r.y + r.h / 2);
+        path = `M${sx(r.x)} ${cy}A${rx} ${ry} 0 1 0 ${sx(r.x + r.w)} ${cy}A${rx} ${ry} 0 1 0 ${sx(r.x)} ${cy}Z`;
+      }
+    }
+    el.classList.add("is-drawing");
+    el.querySelectorAll("path").forEach((p) => p.setAttribute("d", path));
+  }
+
   function color(c: Rgba): [number, number, number, number] {
     return [c.r / 255, c.g / 255, c.b / 255, c.a];
   }
 
+  /** Closes the polygon lasso into a selection (or drops it when it has too few corners). */
+  function finishPolygon(apply: boolean) {
+    const g = drag.current;
+    const d = activeDoc();
+    if (g?.kind !== "polygon") return;
+    drag.current = null;
+    if (d) {
+      drawOutline(d);
+      if (apply && g.points.length >= 3) selectLasso(d, g.points, g.mode);
+    }
+  }
+
   function onPointerDown(e: React.PointerEvent) {
     const d = activeDoc();
-    if (!d?.view || drag.current) return;
+    if (!d?.view) return;
+    const poly = drag.current;
+    if (poly?.kind === "polygon") {
+      if (e.button !== 0) return finishPolygon(e.button === 2);
+      const [px, py] = toImage(d.view, ...local(e));
+      const [fx, fy] = poly.points[0];
+      // A double-click, or a click on the first corner, closes the shape.
+      if (e.detail >= 2 || (poly.points.length > 2 && Math.hypot(px - fx, py - fy) * d.view.zoom < 8 * viewport.dpr)) return finishPolygon(true);
+      poly.points.push([px, py]);
+      drawOutline(d);
+      return;
+    }
+    if (drag.current) return;
     host.current!.focus({ preventScroll: true });
     const tool = app.tool;
     const [sx, sy] = local(e);
@@ -180,6 +311,26 @@ export function Viewport({ doc }: { doc: Doc }) {
       capture();
       drag.current = { kind: "pick", target: secondary ? "secondary" : "primary", composite: e.ctrlKey };
       pick(d, ix, iy);
+      return;
+    }
+    if (tool === "magic-wand") {
+      selectWand(d, ix, iy, modeFor(e), e.shiftKey || app.wand.global);
+      return;
+    }
+    if (tool === "select-rect" || tool === "select-ellipse") {
+      capture();
+      drag.current = { kind: "marquee", shape: tool === "select-rect" ? "rect" : "ellipse", x0: ix, y0: iy, x1: ix, y1: iy, square: e.shiftKey, mode: modeFor(e) };
+      drawOutline(d);
+      return;
+    }
+    if (tool === "select-lasso" && app.select.lasso === "polygon" && e.button === 0) {
+      drag.current = { kind: "polygon", points: [[ix, iy]], mode: modeFor(e), hover: null };
+      drawOutline(d);
+      return;
+    }
+    if (tool === "select-lasso") {
+      capture();
+      drag.current = { kind: "lasso", points: [[ix, iy]], mode: modeFor(e) };
       return;
     }
     const s = paintSettings(tool);
@@ -231,16 +382,32 @@ export function Viewport({ doc }: { doc: Doc }) {
       setView(d, { zoom: d.view.zoom, x: g.vx + (e.clientX - g.x) * k, y: g.vy + (e.clientY - g.y) * k });
       return;
     }
+    if (g.kind === "polygon") {
+      g.hover = toImage(d.view, ...local(e));
+      drawOutline(d);
+      return;
+    }
+    if (g.kind === "marquee") {
+      [g.x1, g.y1] = toImage(d.view, ...local(e));
+      g.square = e.shiftKey;
+      drawOutline(d);
+      return;
+    }
     const events = typeof e.nativeEvent.getCoalescedEvents === "function" ? e.nativeEvent.getCoalescedEvents() : [e.nativeEvent];
     for (const ev of events.length ? events : [e.nativeEvent]) {
       const [ix, iy] = toImage(d.view, ...local(ev));
       if (g.kind === "paint") g.session.add(ix, iy, pressureOf(ev));
-      else pick(d, ix, iy);
+      else if (g.kind === "lasso") {
+        const last = g.points[g.points.length - 1];
+        // A new point only once the pointer has moved a screen pixel.
+        if (Math.hypot(ix - last[0], iy - last[1]) * d.view.zoom >= viewport.dpr) g.points.push([ix, iy]);
+      } else pick(d, ix, iy);
     }
   }
 
   function onPointerUp() {
     const g = drag.current;
+    if (g?.kind === "polygon") return;
     drag.current = null;
     host.current?.classList.remove("is-grabbing");
     const d = activeDoc();
@@ -253,8 +420,47 @@ export function Viewport({ doc }: { doc: Doc }) {
     } else if (g.kind === "pick") {
       rememberColor(app[g.target]);
       bump();
+    } else if (g.kind === "marquee") {
+      drawOutline(d);
+      const r = marqueeRect(g);
+      // A click without a drag clears the selection (when replacing), like everywhere else.
+      if (r.w * (d.view?.zoom ?? 1) < 2 || r.h * (d.view?.zoom ?? 1) < 2) {
+        if (g.mode === "replace" && d.selection) selectCommands.none();
+        return;
+      }
+      if (g.shape === "rect") selectRect(d, r, g.mode);
+      else selectEllipse(d, r, g.mode);
+    } else if (g.kind === "lasso") {
+      drawOutline(d);
+      if (g.points.length >= 3) selectLasso(d, g.points, g.mode);
+      else if (g.mode === "replace" && d.selection) selectCommands.none();
     }
   }
+
+  // While a polygon lasso is open, Enter closes it, Esc drops it and Backspace takes back the last corner.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const g = drag.current;
+      if (g?.kind !== "polygon") return;
+      if (e.key === "Enter") finishPolygon(true);
+      else if (e.key === "Escape") finishPolygon(false);
+      else if (e.key === "Backspace") {
+        if (g.points.length > 1) g.points.pop();
+        else return finishPolygon(false);
+        const d = activeDoc();
+        if (d) drawOutline(d);
+      } else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  // A tool change or another document drops an open polygon.
+  useEffect(() => {
+    if (drag.current?.kind === "polygon") finishPolygon(false);
+  }, [app.tool, doc]);
 
   // Wheel: scroll, Shift+wheel sideways, Ctrl+wheel (and touchpad pinch) zooms about the pointer.
   useEffect(() => {
@@ -310,6 +516,10 @@ export function Viewport({ doc }: { doc: Doc }) {
     >
       <div ref={shadow} className="art-shadow" aria-hidden="true" />
       <div ref={cursor} className="brush-cursor" aria-hidden="true" />
+      <svg ref={outline} className="select-outline" aria-hidden="true">
+        <path className="select-outline-under" />
+        <path className="select-outline-dash" />
+      </svg>
     </div>
   );
 }

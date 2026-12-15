@@ -11,6 +11,7 @@ import type { BlendMode } from "./blend";
 import { T } from "./context";
 import { History, type Step } from "./history";
 import { Tile } from "./tile";
+import type { Selection } from "./selection";
 
 export interface Layer {
   id: number;
@@ -81,6 +82,10 @@ export class Doc {
 
   view: View | null = null;
   stroke: Stroke | null = null;
+  /** What's selected; null means nothing is, and tools work on the whole layer. */
+  selection: Selection | null = null;
+  /** Bumps whenever the selection changes, for the outline on screen. */
+  selectionRev = 0;
 
   constructor(width: number, height: number, name: string) {
     this.width = width;
@@ -147,6 +152,8 @@ export class Doc {
   /** Frees everything: the document is being closed. */
   dispose(freeTexture: (t: WebGLTexture) => void) {
     this.history.clear();
+    this.selection?.release();
+    this.selection = null;
     for (const l of this.layers) releaseLayer(l);
     this.layers = [];
     for (const c of this.comp) if (c) freeTexture(c);
@@ -360,10 +367,44 @@ export function replaceLayers(doc: Doc, layers: Layer[], activeId: number, label
   });
 }
 
-/** Resizes the canvas (keeping the grid) with every layer replaced, as one step: rotate, crop, canvas size. */
-export function reshape(doc: Doc, width: number, height: number, layers: Layer[], label: string, icon: string) {
-  const before = { w: doc.width, h: doc.height, layers: doc.layers, active: doc.activeId };
-  const after = { w: width, h: height, layers, active: doc.activeId };
+/** Makes `sel` the document's selection; the document holds its own reference. */
+export function putSelection(doc: Doc, sel: Selection | null) {
+  if (doc.selection === sel) return;
+  sel?.retain();
+  doc.selection?.release();
+  doc.selection = sel;
+  doc.selectionRev++;
+  frames.wake();
+}
+
+/** Changes the selection as one undo step (Photoshop keeps selections in the history too). */
+export function selectionStep(doc: Doc, after: Selection | null, label: string, icon = "square-dashed") {
+  const before = doc.selection;
+  if (before === after) return;
+  before?.retain();
+  after?.retain();
+  putSelection(doc, after);
+  commit(doc, {
+    label,
+    icon,
+    undo: () => putSelection(doc, before),
+    redo: () => putSelection(doc, after),
+    dispose: () => {
+      before?.release();
+      after?.release();
+    },
+  });
+}
+
+/**
+ * Resizes the canvas (keeping the grid) with every layer replaced, as one step: rotate, crop, canvas size.
+ * The selection becomes `selection` (by default none: its pixels no longer line up).
+ */
+export function reshape(doc: Doc, width: number, height: number, layers: Layer[], label: string, icon: string, selection: Selection | null = null) {
+  const before = { w: doc.width, h: doc.height, layers: doc.layers, active: doc.activeId, sel: doc.selection };
+  const after = { w: width, h: height, layers, active: doc.activeId, sel: selection };
+  before.sel?.retain();
+  after.sel?.retain();
   const put = (s: typeof before) => {
     doc.width = s.w;
     doc.height = s.h;
@@ -371,6 +412,7 @@ export function reshape(doc: Doc, width: number, height: number, layers: Layer[]
     doc.rows = Math.ceil(s.h / T);
     doc.layers = s.layers;
     doc.activeId = s.active;
+    putSelection(doc, s.sel);
     resizeComposite(doc);
   };
   put(after);
@@ -379,7 +421,11 @@ export function reshape(doc: Doc, width: number, height: number, layers: Layer[]
     icon,
     undo: () => put(before),
     redo: () => put(after),
-    dispose: (applied) => (applied ? before.layers : after.layers).forEach(releaseLayer),
+    dispose: (applied) => {
+      (applied ? before.layers : after.layers).forEach(releaseLayer);
+      before.sel?.release();
+      after.sel?.release();
+    },
   });
 }
 

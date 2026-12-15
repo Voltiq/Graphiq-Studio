@@ -11,6 +11,7 @@ import { activeDoc, app, bump, paintSettings, type ToolId } from "./app";
 import { openDialog } from "./dialogs";
 import { closeAll, closeDoc, imageCommands, layerCommands, openFiles, quickExport, redo, selectDoc, undo } from "./editor";
 import { actualSize, fit, zoomStep } from "./viewport";
+import { selectCommands as sel } from "./select";
 import { swapColors } from "../components/ColorPicker";
 
 export interface Command {
@@ -32,6 +33,7 @@ const hasLayerBelow = () => {
   const d = activeDoc();
   return !!d && d.layers.indexOf(d.active!) > 0;
 };
+const hasSelection = () => !!activeDoc()?.selection;
 const multiLayer = () => (activeDoc()?.layers.length ?? 0) > 1;
 
 function cycleTab(dir: 1 | -1) {
@@ -78,12 +80,22 @@ export function buildCommands(): Command[] {
     // Edit
     { id: "edit.undo", label: t("Undo"), icon: "undo-2", keys: ["Ctrl+Z"], enabled: canUndo, run: undo },
     { id: "edit.redo", label: t("Redo"), icon: "redo-2", keys: ["Ctrl+Y"], enabled: canRedo, run: redo },
+    { id: "edit.erase", label: t("Erase selection"), icon: "eraser", keys: ["Delete"], enabled: hasDoc, run: sel.erase },
+    { id: "edit.fill", label: t("Fill selection"), icon: "paint-bucket", keys: ["Backspace"], enabled: hasDoc, run: () => sel.fill("primary") },
+    { id: "edit.fillSecondary", label: t("Fill selection with the secondary colour"), keys: ["Shift+Backspace"], enabled: hasDoc, run: () => sel.fill("secondary") },
     { id: "edit.settings", label: t("Settings…"), icon: "settings", keys: ["Alt+X"], run: () => openDialog({ kind: "settings" }) },
+
+    // Select
+    { id: "select.all", label: t("Select all"), icon: "square-dashed", keys: ["Ctrl+A"], enabled: hasDoc, run: sel.all },
+    { id: "select.none", label: t("Deselect"), icon: "square-x", keys: ["Ctrl+D", "Enter"], enabled: hasSelection, run: sel.none },
+    { id: "select.invert", label: t("Invert selection"), keys: ["Ctrl+I"], enabled: hasDoc, run: sel.invert },
+    { id: "select.reselect", label: t("Reselect"), keys: ["Ctrl+Shift+J"], enabled: sel.canReselect, run: sel.reselect },
 
     // View
     { id: "view.zoomIn", label: t("Zoom in"), icon: "zoom-in", keys: ["Ctrl+=", "Ctrl++", "Ctrl+Shift++", "Ctrl+Shift+=", "Ctrl+NumpadAdd"], enabled: hasDoc, run: () => zoomStep(doc(), 1) },
     { id: "view.zoomOut", label: t("Zoom out"), icon: "zoom-out", keys: ["Ctrl+-", "Ctrl+NumpadSubtract"], enabled: hasDoc, run: () => zoomStep(doc(), -1) },
     { id: "view.fit", label: t("Zoom to window"), icon: "maximize", keys: ["Ctrl+B"], enabled: hasDoc, run: () => fit(doc()) },
+    { id: "view.zoomSelection", label: t("Zoom to selection"), keys: ["Ctrl+Shift+B"], enabled: hasSelection, run: sel.zoomTo },
     { id: "view.actual", label: t("Actual size"), icon: "scan", keys: ["Ctrl+0", "Ctrl+Alt+0"], enabled: hasDoc, run: () => actualSize(doc()) },
     { id: "view.nextTab", label: t("Next image"), keys: ["Ctrl+Tab", "Ctrl+PageDown"], enabled: () => app.docs.length > 1, run: () => cycleTab(1) },
     { id: "view.prevTab", label: t("Previous image"), keys: ["Ctrl+Shift+Tab", "Ctrl+PageUp"], enabled: () => app.docs.length > 1, run: () => cycleTab(-1) },
@@ -98,6 +110,7 @@ export function buildCommands(): Command[] {
     })),
 
     // Image
+    { id: "image.crop", label: t("Crop to selection"), icon: "crop", keys: ["Ctrl+Shift+X"], enabled: hasSelection, run: sel.crop },
     { id: "image.flatten", label: t("Flatten"), icon: "layers", keys: ["Ctrl+Shift+F"], enabled: hasDoc, run: layerCommands.flatten },
     { id: "image.rotateCw", label: t("Rotate 90° clockwise"), icon: "rotate-cw", keys: ["Ctrl+H"], enabled: hasDoc, run: imageCommands.rotateCw },
     { id: "image.rotateCcw", label: t("Rotate 90° counter-clockwise"), icon: "rotate-ccw", keys: ["Ctrl+G"], enabled: hasDoc, run: imageCommands.rotateCcw },
@@ -156,9 +169,10 @@ export function buildCommands(): Command[] {
 /** The menu bar: each menu lists command ids, "-" is a separator. */
 export const MENUS: { id: string; label: string; items: string[] }[] = [
   { id: "file", label: "File", items: ["file.new", "file.open", "-", "file.export", "file.exportAs", "-", "file.close", "file.quit"] },
-  { id: "edit", label: "Edit", items: ["edit.undo", "edit.redo", "-", "color.swap", "-", "edit.settings"] },
-  { id: "view", label: "View", items: ["view.zoomIn", "view.zoomOut", "view.fit", "view.actual", "-", "view.nextTab", "view.prevTab"] },
-  { id: "image", label: "Image", items: ["image.rotateCw", "image.rotateCcw", "image.rotate180", "-", "image.flipH", "image.flipV", "-", "image.flatten"] },
+  { id: "edit", label: "Edit", items: ["edit.undo", "edit.redo", "-", "edit.erase", "edit.fill", "-", "color.swap", "-", "edit.settings"] },
+  { id: "select", label: "Select", items: ["select.all", "select.none", "select.invert", "select.reselect"] },
+  { id: "view", label: "View", items: ["view.zoomIn", "view.zoomOut", "view.fit", "view.actual", "view.zoomSelection", "-", "view.nextTab", "view.prevTab"] },
+  { id: "image", label: "Image", items: ["image.crop", "-", "image.rotateCw", "image.rotateCcw", "image.rotate180", "-", "image.flipH", "image.flipV", "-", "image.flatten"] },
   {
     id: "layers",
     label: "Layers",
@@ -178,6 +192,10 @@ export interface ToolDef {
 }
 
 export const TOOLS: ToolDef[] = [
+  { id: "select-rect", label: "Rectangle select", icon: "square-dashed", key: "S" },
+  { id: "select-lasso", label: "Lasso select", icon: "lasso", key: "S" },
+  { id: "select-ellipse", label: "Ellipse select", icon: "circle-dashed", key: "S" },
+  { id: "magic-wand", label: "Magic wand", icon: "wand-sparkles", key: "S" },
   { id: "brush", label: "Paintbrush", icon: "brush", key: "B" },
   { id: "pencil", label: "Pencil", icon: "pencil", key: "P" },
   { id: "eraser", label: "Eraser", icon: "eraser", key: "E" },

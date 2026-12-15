@@ -545,7 +545,11 @@ button {
   cursor: none;
 }
 
-.viewport.tool-picker {
+.viewport.tool-picker,
+.viewport.tool-select-rect,
+.viewport.tool-select-ellipse,
+.viewport.tool-select-lasso,
+.viewport.tool-magic-wand {
   cursor: crosshair;
 }
 
@@ -723,6 +727,9 @@ button {
   flex-direction: column;
   gap: var(--space-150);
   min-height: 0;
+  /* On a short window the panels scroll rather than push the window's content out of view. */
+  overflow: hidden auto;
+  scrollbar-width: thin;
 }
 
 .panel {
@@ -1361,7 +1368,8 @@ button {
   outline-offset: 2px;
 }
 
-.modal .segmented {
+.modal .segmented,
+.optbar .segmented {
   flex-wrap: nowrap;
 }
 
@@ -1802,5 +1810,46 @@ button {
   *::after {
     animation-duration: 1ms !important;
     transition-duration: 1ms !important;
+  }
+}
+
+/* The shape a selection tool is drawing; the finished selection is drawn on the GPU. */
+.select-outline {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.select-outline.is-drawing {
+  display: block;
+}
+.select-outline path {
+  fill: none;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+  shape-rendering: crispEdges;
+}
+.select-outline-under {
+  stroke: #fff;
+}
+.select-outline-dash {
+  stroke: #000;
+  stroke-dasharray: 4 4;
+}
+/* Only while a shape is being drawn: an animation left running would cost a frame every frame. */
+.select-outline.is-drawing .select-outline-dash {
+  animation: ants 0.48s linear infinite;
+}
+@keyframes ants {
+  to {
+    stroke-dashoffset: -8;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .select-outline-dash {
+    animation: none;
   }
 }

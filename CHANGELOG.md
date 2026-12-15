@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.0 — 2026-12-15
+
+Selections: the first part of v0.2.
+
+### Added
+- **Selection tools** on `S` (cycles, `Shift+S` backwards): **Rectangle**, **Lasso** (freehand, or polygon:
+  click the corners, double-click or `Enter` to close, `Backspace` takes back a corner, `Esc` cancels),
+  **Ellipse** and **Magic wand** (tolerance, connected or global with `Shift`, the layer or the whole image).
+- **Selection modes** from the option bar or the keys: `Ctrl` adds, `Alt` subtracts, `Alt` + right button
+  intersects, `Ctrl` + right button inverts. `Shift` keeps a square or a circle. A click without a drag
+  deselects.
+- The selection is an 8-bit mask, so smooth edges on the ellipse and lasso are real; **marching ants** are
+  drawn on the GPU.
+- **Select** menu: select all (`Ctrl+A`), deselect (`Ctrl+D`, `Enter`), invert (`Ctrl+I`), reselect
+  (`Ctrl+Shift+J`). Every selection change is a step in the History panel.
+- **Painting stays inside the selection**, soft edges included. `Delete` erases what's selected,
+  `Backspace` fills it with the primary colour and `Shift+Backspace` with the secondary.
+- **Crop to selection** (`Ctrl+Shift+X`) and **zoom to selection** (`Ctrl+Shift+B`).
+
+### Fixed
+- On a short window the panels on the right scroll, instead of pushing the title bar out of view.
+
 ## 0.1.0 — 2026-12-15
 
 The first version: a GPU canvas with layers, blend modes and a real brush.

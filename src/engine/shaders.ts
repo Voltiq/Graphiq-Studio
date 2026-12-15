@@ -119,6 +119,13 @@ vec4 applyStroke(vec4 layer, float coverage, int strokeMode, vec4 color, float o
 }
 `;
 
+/** The selection in this tile, for clipping strokes: kind 0 none (all paintable), 1 full, 2 the mask texture, 3 nothing selected here. */
+const SEL_GLSL = `
+uniform sampler2D u_sel;
+uniform int u_selKind;
+float selAt(ivec2 p) { return u_selKind == 2 ? texelFetch(u_sel, p, 0).r : (u_selKind == 3 ? 0.0 : 1.0); }
+`;
+
 /**
  * Composites one layer's tile onto the tile built so far. Backdrop, source and
  * stroke all cover exactly the target tile, so they're read texel for texel.
@@ -141,11 +148,12 @@ in vec2 v_uv;
 in vec2 v_px;
 out vec4 o;
 ${BLEND_GLSL}
+${SEL_GLSL}
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   vec4 back = u_hasBackdrop ? texelFetch(u_backdrop, p, 0) : vec4(0.0);
   vec4 src = u_hasSrc ? texelFetch(u_src, p, 0) : vec4(0.0);
-  if (u_strokeMode > 0) src = applyStroke(src, texelFetch(u_stroke, p, 0).r, u_strokeMode, u_strokeColor, u_strokeOpacity);
+  if (u_strokeMode > 0) src = applyStroke(src, texelFetch(u_stroke, p, 0).r * selAt(p), u_strokeMode, u_strokeColor, u_strokeOpacity);
   o = composite(back, src * u_opacity, u_mode, u_origin + v_px);
 }`;
 
@@ -162,10 +170,11 @@ uniform float u_strokeOpacity;
 in vec2 v_uv;
 out vec4 o;
 ${BLEND_GLSL}
+${SEL_GLSL}
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   vec4 src = u_hasSrc ? texelFetch(u_src, p, 0) : vec4(0.0);
-  o = applyStroke(src, texelFetch(u_stroke, p, 0).r, u_strokeMode, u_strokeColor, u_strokeOpacity);
+  o = applyStroke(src, texelFetch(u_stroke, p, 0).r * selAt(p), u_strokeMode, u_strokeColor, u_strokeOpacity);
 }`;
 
 /**
