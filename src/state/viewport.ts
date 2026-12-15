@@ -5,7 +5,7 @@
  * has been called or a view animation is running.
  */
 
-import type { Doc, View } from "../engine/document";
+import { frames, type Doc, type View } from "../engine/document";
 import { constrain, fitView, nextZoom, zoomAbout } from "../engine/view";
 
 export const viewport = { width: 1, height: 1, dpr: 1 };
@@ -16,6 +16,7 @@ const listeners = new Set<() => void>();
 
 export function invalidate() {
   needsDraw = true;
+  frames.wake();
 }
 
 /** True once per change: the canvas calls it each frame. */

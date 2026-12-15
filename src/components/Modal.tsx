@@ -23,6 +23,7 @@ export function Modal({
   className,
   initialFocus,
   dismissible = true,
+  onSubmit,
 }: {
   title: ReactNode;
   size?: "small" | "medium" | "large";
@@ -34,10 +35,14 @@ export function Modal({
   initialFocus?: React.RefObject<HTMLElement | null>;
   /** A click on the dimmed page closes it (off for questions that need an answer). */
   dismissible?: boolean;
+  /** Enter in a field confirms the dialog (after the field has taken its value), as OK does. */
+  onSubmit?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const submitRef = useRef(onSubmit);
+  submitRef.current = onSubmit;
 
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
@@ -52,6 +57,11 @@ export function Modal({
         e.stopPropagation();
         e.preventDefault();
         closeRef.current();
+      } else if (e.key === "Enter" && !e.repeat && submitRef.current && el?.contains(e.target as Node)) {
+        const target = e.target as HTMLElement;
+        if (target.tagName !== "INPUT" || e.isComposing) return;
+        // Let the field apply what was typed first; the next render's handler then sees it.
+        window.setTimeout(() => submitRef.current?.(), 0);
       } else if (e.key === "Tab" && el) {
         const items = [...el.querySelectorAll<HTMLElement>("button, input, textarea, select, [tabindex]:not([tabindex='-1'])")].filter(
           (x) => !x.hasAttribute("disabled") && x.offsetParent !== null,

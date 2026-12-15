@@ -74,6 +74,7 @@ export function NewImageDialog() {
       title={t("New image")}
       size="small"
       onClose={closeDialog}
+      onSubmit={create}
       footer={
         <>
           <Button appearance="subtle" onClick={closeDialog}>
@@ -88,7 +89,7 @@ export function NewImageDialog() {
       <label className="form-field">
         <span className="form-label">{t("Name")}</span>
         <span className="field">
-          <input value={name} placeholder={t("Untitled")} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && create()} />
+          <input value={name} placeholder={t("Untitled")} onChange={(e) => setName(e.target.value)} />
         </span>
       </label>
       <div className="form-field">
@@ -149,6 +150,7 @@ export function ExportDialog({ doc }: { doc: Doc }) {
       title={t("Export image")}
       size="small"
       onClose={closeDialog}
+      onSubmit={() => void run()}
       footer={
         <>
           <Button appearance="subtle" onClick={closeDialog}>
@@ -206,6 +208,7 @@ export function LayerPropertiesDialog({ doc, layer }: { doc: Doc; layer: Layer }
       title={t("Layer properties")}
       size="small"
       onClose={cancel}
+      onSubmit={ok}
       footer={
         <>
           <Button appearance="subtle" onClick={cancel}>
@@ -220,7 +223,7 @@ export function LayerPropertiesDialog({ doc, layer }: { doc: Doc; layer: Layer }
       <label className="form-field">
         <span className="form-label">{t("Name")}</span>
         <span className="field">
-          <input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ok()} />
+          <input value={name} onChange={(e) => setName(e.target.value)} />
         </span>
       </label>
       <Checkbox checked={layer.visible} onChange={(v) => preview({ visible: v })}>

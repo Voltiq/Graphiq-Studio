@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { StrokeSession } from "../engine/brush";
 import { getGpu } from "../engine/context";
-import type { Doc } from "../engine/document";
+import { frames, type Doc } from "../engine/document";
 import { drawView, processDirty, readPixel, visibleTiles } from "../engine/renderer";
 import { toImage, zoomAbout } from "../engine/view";
 import { t } from "../lib/i18n";
@@ -68,11 +68,13 @@ export function Viewport({ doc }: { doc: Doc }) {
     return () => ro.disconnect();
   }, []);
 
-  // The frame loop.
+  // The frame loop. It runs while there is something to draw and sleeps after a few idle frames, so an
+  // open image costs no CPU; new dirty tiles, view changes and app changes wake it.
   useEffect(() => {
     let raf = 0;
+    let idle = 0;
     const frame = (now: number) => {
-      raf = requestAnimationFrame(frame);
+      raf = 0;
       const d = activeDoc();
       if (!d) return;
       const animating = stepAnimation(now);
@@ -81,14 +83,26 @@ export function Viewport({ doc }: { doc: Doc }) {
         processDirty(d, visibleTiles(d, viewport.width, viewport.height));
         draw = true;
       }
+      idle = draw || d.dirty.size ? 0 : idle + 1;
+      if (idle < 30) raf = requestAnimationFrame(frame);
       if (!draw || !d.view) return;
       const theme = document.documentElement.dataset.theme === "light" ? CHECKER.light : CHECKER.dark;
       drawView(d, { width: viewport.width, height: viewport.height, dpr: viewport.dpr, checkerLight: theme.light, checkerDark: theme.dark });
       placeShadow(d);
     };
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
+    frames.wake = () => {
+      idle = 0;
+      if (!raf) raf = requestAnimationFrame(frame);
+    };
+    frames.wake();
+    return () => {
+      cancelAnimationFrame(raf);
+      frames.wake = () => {};
+    };
   }, []);
+
+  // Any change to the app (another tab, a layer shown or hidden, the theme) may change the picture.
+  useEffect(() => frames.wake());
 
   useEffect(() => {
     invalidate();
@@ -118,7 +132,7 @@ export function Viewport({ doc }: { doc: Doc }) {
     const [ix, iy] = toImage(d.view, sx, sy);
     pointer.set(ix, iy, true);
     const s = paintSettings();
-    if (!s || app.springTool) {
+    if (!s) {
       el.style.display = "none";
       return;
     }
@@ -137,7 +151,7 @@ export function Viewport({ doc }: { doc: Doc }) {
     const d = activeDoc();
     if (!d?.view || drag.current) return;
     host.current!.focus({ preventScroll: true });
-    const tool = app.springTool ?? app.tool;
+    const tool = app.tool;
     const [sx, sy] = local(e);
     const [ix, iy] = toImage(d.view, sx, sy);
     const capture = () => {
@@ -265,7 +279,11 @@ export function Viewport({ doc }: { doc: Doc }) {
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
-  const tool = app.springTool ?? app.tool;
+  const tool = app.tool;
+  // Switching to a tool without a brush (Space for pan, say) hides the brush outline at once.
+  useEffect(() => {
+    if (!paintSettings(tool) && cursor.current) cursor.current.style.display = "none";
+  }, [tool]);
   if (glError) {
     return (
       <div className="viewport viewport-error">

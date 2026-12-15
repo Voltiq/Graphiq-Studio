@@ -27,6 +27,7 @@ import { activeDoc, app, bump, useApp } from "./state/app";
 import { buildCommands, comboOf, quit, toolKey, type Command } from "./state/commands";
 import { closeDialog, dialogOpen, useDialogs } from "./state/dialogs";
 import { openFiles } from "./state/editor";
+import { invalidate } from "./state/viewport";
 
 /** Typing in a field must not trigger tools or commands, except the few that make sense there. */
 function typing(e: KeyboardEvent): boolean {
@@ -338,9 +339,10 @@ export default function App() {
 
   // Theme and accent follow Settings; "Windows" follows the system as it changes.
   useEffect(() => {
-    void applyTheme(a.prefs.theme);
+    // The checkerboard's colours follow the theme, so the canvas redraws too.
+    void applyTheme(a.prefs.theme).then(invalidate);
     if (a.prefs.theme !== "system") return;
-    return watchSystemTheme(() => void applyTheme("system"));
+    return watchSystemTheme(() => void applyTheme("system").then(invalidate));
   }, [a.prefs.theme]);
   useEffect(() => applyAccent(a.prefs.accent), [a.prefs.accent]);
 

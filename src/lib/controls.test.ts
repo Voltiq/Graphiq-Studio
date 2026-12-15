@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { evaluate } from "../components/ui/Controls";
 import { hsvToRgb, rgbToHsv } from "./color";
+import { comboOf } from "./keys";
 
 describe("number fields", () => {
   it("take numbers and simple sums", () => {
@@ -22,5 +23,17 @@ describe("colour", () => {
       const { h, s, v } = rgbToHsv(rgb[0], rgb[1], rgb[2]);
       expect(hsvToRgb(h, s, v)).toEqual([...rgb]);
     }
+  });
+});
+
+describe("key combinations", () => {
+  const ev = (key: string, code: string, mods: Partial<KeyboardEvent> = {}) =>
+    ({ key, code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods }) as KeyboardEvent;
+  it("names keys as the command list writes them", () => {
+    expect(comboOf(ev(" ", "Space"))).toBe("Space");
+    expect(comboOf(ev("n", "KeyN", { ctrlKey: true, shiftKey: true }))).toBe("Ctrl+Shift+N");
+    expect(comboOf(ev("{", "BracketLeft", { ctrlKey: true, shiftKey: true }))).toBe("Ctrl+Shift+[");
+    expect(comboOf(ev("+", "NumpadAdd", { ctrlKey: true }))).toBe("Ctrl+NumpadAdd");
+    expect(comboOf(ev("PageUp", "PageUp", { altKey: true }))).toBe("Alt+PageUp");
   });
 });

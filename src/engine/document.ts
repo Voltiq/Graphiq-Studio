@@ -47,6 +47,16 @@ export interface Stroke {
 let nextLayerId = 1;
 let nextDocId = 1;
 
+/** Wakes the canvas's frame loop, which sleeps while nothing changes. The canvas sets `wake`. */
+export const frames = { wake: () => {} };
+
+class DirtySet extends Set<number> {
+  add(value: number) {
+    frames.wake();
+    return super.add(value);
+  }
+}
+
 export class Doc {
   readonly id = nextDocId++;
   name: string;
@@ -66,8 +76,8 @@ export class Doc {
 
   /** The flattened image, one mipmapped texture per tile, made as needed. */
   comp: (WebGLTexture | null)[];
-  /** Composite tiles that are out of date. */
-  dirty = new Set<number>();
+  /** Composite tiles that are out of date; adding one wakes the frame loop. */
+  dirty: Set<number> = new DirtySet();
 
   view: View | null = null;
   stroke: Stroke | null = null;
