@@ -54,6 +54,9 @@ pub fn run() {
             files::file_stat,
             clipboard::clipboard_write_image,
             clipboard::clipboard_read_image,
+            clipboard::clipboard_read_shared,
+            clipboard::clipboard_shared_begin,
+            clipboard::clipboard_write_shared,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Graphiq Studio");

@@ -1,6 +1,6 @@
 [package]
 name = "graphiq-studio"
-version = "0.2.2"
+version = "0.2.3"
 description = "Graphiq Studio: a professional photo editor for Windows"
 license = "MIT"
 repository = "https://github.com/Voltiq/Graphiq-Studio"
@@ -25,12 +25,21 @@ serde_json = "1"
 # Updates from GitHub Releases, checked against the public key in tauri.conf.json; then a restart.
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
-# The clipboard, for images (raw RGBA in and out; it adds a PNG for other programs).
+# The clipboard, for images: reading what other programs put there (and, off
+# Windows, writing).
 arboard = { version = "3", default-features = false, features = ["image-data"] }
 
 [target.'cfg(windows)'.dependencies]
-# To see quickly whether another program is holding the clipboard open (arboard would keep trying for seconds).
+# Copying writes the clipboard formats itself (PNG with fast compression, a
+# bitmap, and a private raw format), encoded before the clipboard is opened,
+# and sees quickly whether another program is holding it open.
 clipboard-win = "5.5.0"
+png = "0.18"
+# Large images cross between Rust and the page in WebView2 shared buffers:
+# the same memory on both sides, instead of copies through the IPC (which
+# moves about 55 MB/s). The versions are the ones Tauri's wry uses.
+webview2-com = "0.39"
+windows-core = "0.62"
 
 [profile.release]
 lto = true

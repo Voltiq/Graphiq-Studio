@@ -714,12 +714,14 @@ function overTile(back: WebGLTexture | null, top: WebGLTexture): WebGLTexture {
  * null, with what isn't selected transparent and the selection's soft edges
  * in the alpha: what Copy puts on the clipboard.
  */
-export function readRegion(doc: Doc, layer: Layer | null, rect: Rect, sel: Selection | null): Uint8ClampedArray {
+export function readRegion(doc: Doc, layer: Layer | null, rect: Rect, sel: Selection | null, into?: Uint8Array): Uint8Array {
   if (!layer) flush(doc);
   const g = getGpu();
   const { gl } = g;
   const lift = progs().lift;
-  const out = new Uint8ClampedArray(rect.w * rect.h * 4);
+  // Into the caller's memory (a shared buffer) when given.
+  const out = into ? into.subarray(0, rect.w * rect.h * 4) : new Uint8Array(rect.w * rect.h * 4);
+  if (into) out.fill(0);
   const buf = new Uint8Array(T * T * 4);
   const temp = takeTileTexture();
   for (const idx of doc.tilesIn(rect.x, rect.y, rect.x + rect.w, rect.y + rect.h)) {

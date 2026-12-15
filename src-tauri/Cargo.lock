@@ -1371,10 +1371,11 @@ dependencies = [
 
 [[package]]
 name = "graphiq-studio"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "arboard",
  "clipboard-win",
+ "png",
  "serde",
  "serde_json",
  "tauri",
@@ -1384,6 +1385,8 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "webview2-com",
+ "windows-core",
 ]
 
 [[package]]

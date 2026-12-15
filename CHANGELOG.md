@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.3 — 2026-12-15
+
+The clipboard.
+
+### Added
+- **Cut** (`Ctrl+X`), **copy** (`Ctrl+C`), **copy merged** (`Ctrl+Shift+C`), **paste** (`Ctrl+V`),
+  **paste into new layer** (`Ctrl+Shift+V`) and **paste into new image** (`Ctrl+Alt+V`), with Paint.NET's
+  keys, plus `Ctrl+Insert`, `Shift+Insert` and `Shift+Delete`. Copy takes the selection's box from the layer
+  (or the whole picture for copy merged), with soft selection edges kept as transparency.
+- A paste arrives selected and floating with **Move selected pixels**, at the top-left of the part of the
+  canvas you can see, ready to move, scale or turn; `Enter` puts it down as one history step. `Ctrl+Z` before
+  that takes it back, including the layer that paste into new layer made.
+- Other programs get a PNG (with transparency) and a bitmap; images copied in other programs paste in.
+- On an 8000 × 6000 image, copying all of it takes about 0.7 s and pasting it about 0.8 s. The pixels pass
+  between the app's two halves in shared memory, not through messages.
+- When another program is holding the clipboard, the app says so within a second.
+
+### Changed
+- Graphiq Studio opens the clipboard only for as long as it takes to put the image there, not while
+  encoding it.
+- Switching documents puts down pixels being moved.
+
 ## 0.2.2 — 2026-12-15
 
 Moving and transforming.

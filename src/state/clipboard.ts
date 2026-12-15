@@ -24,16 +24,92 @@ interface Pixels {
   data: Uint8Array;
   width: number;
   height: number;
+  /** Gives back the memory `data` lives in, once it has been used. */
+  release?: () => void;
 }
 
-async function writeImage(px: Pixels) {
+/*
+ * In the app, big images cross in WebView2 shared buffers: memory the page and
+ * Rust both see, instead of copies through the IPC (about 55 MB/s, so seconds
+ * for 8000 × 6000). Rust posts each buffer with {graphiqClipboard: id}; the
+ * buffer and the command's answer can arrive in either order.
+ */
+interface SharedBufferEvent extends Event {
+  additionalData: { graphiqClipboard?: number } | null;
+  getBuffer(): ArrayBuffer;
+}
+interface WebView2 {
+  addEventListener(type: "sharedbufferreceived", f: (e: SharedBufferEvent) => void): void;
+  releaseBuffer(buffer: ArrayBuffer): void;
+}
+const webview = (globalThis as { chrome?: { webview?: WebView2 } }).chrome?.webview;
+const arrived = new Map<number, ArrayBuffer>();
+const waiting = new Map<number, (b: ArrayBuffer) => void>();
+let shared = IN_TAURI && typeof webview?.releaseBuffer === "function";
+webview?.addEventListener("sharedbufferreceived", (e) => {
+  const id = e.additionalData?.graphiqClipboard;
+  if (typeof id !== "number") return;
+  const buffer = e.getBuffer();
+  const take = waiting.get(id);
+  if (take) {
+    waiting.delete(id);
+    take(buffer);
+  } else arrived.set(id, buffer);
+});
+
+function sharedBuffer(id: number): Promise<ArrayBuffer> {
+  const ready = arrived.get(id);
+  if (ready) {
+    arrived.delete(id);
+    return Promise.resolve(ready);
+  }
+  return new Promise((resolve, reject) => {
+    waiting.set(id, resolve);
+    setTimeout(() => {
+      if (waiting.delete(id)) reject(new Error(t("The image didn't arrive.")));
+    }, 10000);
+  });
+}
+
+function release(buffer: ArrayBuffer) {
+  try {
+    webview?.releaseBuffer(buffer);
+  } catch {
+    // Already closed on the Rust side.
+  }
+}
+
+/** Whether to use the IPC instead because shared buffers aren't there (an old WebView2). */
+function unsupported(e: unknown) {
+  if (String(e) !== "unsupported") return false;
+  shared = false;
+  return true;
+}
+
+/** Copies an image to the clipboard; `fill` writes its pixels into the array it is given, or a new one. */
+async function writeImage(width: number, height: number, fill: (into?: Uint8Array) => Uint8Array) {
   if (IN_TAURI) {
     const { invoke } = await import("@tauri-apps/api/core");
-    await invoke("clipboard_write_image", px.data, { headers: { width: String(px.width), height: String(px.height) } });
+    if (shared) {
+      try {
+        const id = await invoke<number>("clipboard_shared_begin", { size: width * height * 4 });
+        const buffer = await sharedBuffer(id);
+        try {
+          fill(new Uint8Array(buffer));
+          await invoke("clipboard_write_shared", { id, width, height });
+        } finally {
+          release(buffer);
+        }
+        return;
+      } catch (e) {
+        if (!unsupported(e)) throw e;
+      }
+    }
+    await invoke("clipboard_write_image", fill(), { headers: { width: String(width), height: String(height) } });
     return;
   }
-  const canvas = new OffscreenCanvas(px.width, px.height);
-  canvas.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(px.data), px.width, px.height), 0, 0);
+  const canvas = new OffscreenCanvas(width, height);
+  canvas.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(fill()), width, height), 0, 0);
   const blob = await canvas.convertToBlob({ type: "image/png" });
   await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
 }
@@ -42,6 +118,17 @@ async function writeImage(px: Pixels) {
 async function readImage(): Promise<Pixels | null> {
   if (IN_TAURI) {
     const { invoke } = await import("@tauri-apps/api/core");
+    if (shared) {
+      try {
+        const r = await invoke<{ id: number; width: number; height: number } | null>("clipboard_read_shared");
+        if (!r) return null;
+        const buffer = await sharedBuffer(r.id);
+        const data = new Uint8Array(buffer, 0, r.width * r.height * 4);
+        return { data, width: r.width, height: r.height, release: () => release(buffer) };
+      } catch (e) {
+        if (!unsupported(e)) throw e;
+      }
+    }
     try {
       const buf = new Uint8Array(await invoke<ArrayBuffer>("clipboard_read_image"));
       const view = new DataView(buf.buffer, buf.byteOffset, 8);
@@ -77,9 +164,9 @@ async function copy(doc: Doc, merged: boolean): Promise<boolean> {
     toast({ kind: "info", title: t("Nothing is selected") });
     return false;
   }
-  const data = readRegion(doc, layer ?? null, rect, doc.selection);
+  const sel = doc.selection;
   try {
-    await writeImage({ data: new Uint8Array(data.buffer), width: rect.w, height: rect.h });
+    await writeImage(rect.w, rect.h, (into) => readRegion(doc, layer ?? null, rect, sel, into));
     return true;
   } catch (e) {
     failed(t("Couldn't copy"), e);
@@ -132,22 +219,31 @@ export const clipboardCommands = {
   paste: async (where: "here" | "layer" | "image") => {
     const px = await clipboardImage();
     if (!px) return;
-    const doc = activeDoc();
-    if (where === "image" || !doc) return pasteIntoNewImage(px);
-    settle(doc);
-    let pre = null;
-    let layerId = doc.active?.id;
-    if (where === "layer" || layerId === undefined) {
-      const layer = newLayer(doc, nextLayerName(doc));
-      pre = addLayerStep(doc, layer, undefined, t("New layer"));
-      layerId = layer.id;
+    try {
+      place(px, where);
+    } finally {
+      px.release?.();
     }
-    const f = Floating.paste(doc, layerId, px, pastePoint(doc), pre);
-    f.label = where === "layer" ? t("Paste into new layer") : t("Paste");
-    doc.floating = f;
-    app.tool = "move-pixels";
-    doc.touch();
-    afterEdit();
-    changed();
   },
 };
+
+/** Puts pasted pixels where they go. They are on the GPU when this returns. */
+function place(px: Pixels, where: "here" | "layer" | "image") {
+  const doc = activeDoc();
+  if (where === "image" || !doc) return pasteIntoNewImage(px);
+  settle(doc);
+  let pre = null;
+  let layerId = doc.active?.id;
+  if (where === "layer" || layerId === undefined) {
+    const layer = newLayer(doc, nextLayerName(doc));
+    pre = addLayerStep(doc, layer, undefined, t("New layer"));
+    layerId = layer.id;
+  }
+  const f = Floating.paste(doc, layerId, px, pastePoint(doc), pre);
+  f.label = where === "layer" ? t("Paste into new layer") : t("Paste");
+  doc.floating = f;
+  app.tool = "move-pixels";
+  doc.touch();
+  afterEdit();
+  changed();
+}

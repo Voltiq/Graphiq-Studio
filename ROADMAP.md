@@ -102,9 +102,13 @@ test build driven with real input over the WebView debug port):
 - [ ] Painting, fills, erasing and adjustments stay inside the selection (painting, fills and erasing: done)
 - [x] Move pixels (`M`) and move selection (`M` again): drag, nudge with arrows (1 px / `Ctrl` 10 px),
       scale with handles (`Shift` keep ratio, `Alt` from centre), rotate (`Shift` 15°)
-- [ ] Cut, copy, copy merged, paste, paste into new layer, paste into new image (Windows clipboard)
+- [x] Cut, copy, copy merged, paste, paste into new layer, paste into new image (Windows clipboard)
 - [x] Delete erases the selection, `Backspace` fills it with the primary colour
 - [x] Crop to selection (`Ctrl+Shift+X`)
+
+**Measured for v0.2.3** (8000 × 6000, test build, real input): copying everything 0.67 s from the key to
+the clipboard, pasting it 0.78 s to floating on screen, putting it down 0.31 s; a small copy 0.1 s, a small
+paste 25–80 ms. Before shared memory the same copy took 4.3 s and the paste 2.4 s.
 
 **Measured for v0.2.2** (8000 × 6000, everything selected and moving): lifting 0.35 s, each frame while
 dragging or rotating 15 ms, putting down 0.47 s, undo and redo under 50 ms. A small selection lifts and
