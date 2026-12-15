@@ -1,0 +1,66 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Graphiq Studio",
+  "version": "0.1.0",
+  "identifier": "com.voltiq.graphiq-studio",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Graphiq Studio",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 960,
+        "minHeight": 600,
+        "decorations": false,
+        "resizable": true,
+        "center": true,
+        "dragDropEnabled": true,
+        "backgroundColor": "#0D0E11"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IERFN0FCNjhEN0M1OTY1NEYKUldSUFpWbDhqYlo2M3ZqR2o3aURZcmlDTGR4YWRJK0FyOVhrcXpMd1BVRnd3eWZtd2VLeTNTV0IK",
+      "endpoints": ["https://github.com/Voltiq/Graphiq-Studio/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "createUpdaterArtifacts": true,
+    "targets": ["nsis"],
+    "publisher": "Voltiq",
+    "copyright": "© 2026 Voltiq",
+    "category": "Photography",
+    "shortDescription": "A professional photo editor",
+    "longDescription": "Graphiq Studio edits photos with layers, masks, blend modes, adjustments and filters on a GPU canvas, with Paint.NET's keyboard shortcuts. Everything runs on your PC.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper" },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "../installer/header.bmp",
+        "sidebarImage": "../installer/sidebar.bmp",
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

@@ -1,0 +1,448 @@
+/*
+ * Motion: small, quick and calm. Things answer the pointer at once and settle
+ * softly; nothing moves on its own except to say "drop here". Only opacity,
+ * transform and colours animate, so lists stay smooth. Everything here stops
+ * under "reduce motion" (see the end of the file).
+ */
+
+/* ----- Pages fade in when you switch ----- */
+
+.main > .page {
+  /* Backwards only: once in, no transform is left behind to trap fixed children. */
+  animation: page-in var(--duration-medium) var(--ease) backwards;
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* ----- Navigation ----- */
+
+.nav-item {
+  transition:
+    background var(--duration-short) var(--ease),
+    color var(--duration-short) var(--ease),
+    box-shadow var(--duration-short) var(--ease),
+    transform var(--duration-xshort) var(--ease);
+}
+
+.nav-item svg {
+  transition: transform var(--duration-medium) var(--spring);
+}
+
+.nav-item:hover svg {
+  transform: scale(1.1);
+}
+
+.nav-item:active {
+  transform: scale(0.98);
+}
+
+.nav-item.is-selected svg {
+  animation: icon-pop var(--duration-long) var(--spring);
+}
+
+@keyframes icon-pop {
+  40% {
+    transform: scale(1.18);
+  }
+}
+
+/* ----- Lists: rows light up and settle ----- */
+
+.ptable-row {
+  /* Never transform: rows are placed with an inline translateY. */
+  transition:
+    background-color var(--duration-xshort) var(--ease),
+    box-shadow var(--duration-short) var(--ease),
+    opacity var(--duration-medium) var(--ease);
+}
+
+.ptable-row.is-dim {
+  transition: opacity var(--duration-medium) var(--ease);
+}
+
+.ptable-row .proc-icon {
+  transition: transform var(--duration-short) var(--spring);
+}
+
+.ptable-row:hover .proc-icon {
+  transform: scale(1.12);
+}
+
+.ptable-th-button svg {
+  animation: icon-pop var(--duration-medium) var(--spring);
+}
+
+/* The selected row's status pops once when it changes (enabled, running…). */
+.ptable-row.is-selected .lozenge {
+  animation: lozenge-in var(--duration-medium) var(--spring) backwards;
+}
+
+@keyframes lozenge-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+/* ----- Properties: tabs, and the panel widening for long lists ----- */
+
+.processes-body {
+  transition: grid-template-columns var(--duration-medium) var(--ease);
+}
+
+.props-tab {
+  transition: color var(--duration-short) var(--ease);
+}
+
+.props-tab::after {
+  transition: transform var(--duration-medium) var(--spring);
+}
+
+.props-tabpanel,
+.props-panel > .props-body {
+  animation: page-in var(--duration-medium) var(--ease) backwards;
+}
+
+.inside-row {
+  transition: background-color var(--duration-xshort) var(--ease);
+}
+
+.inside-row-actions {
+  transition: opacity var(--duration-xshort) var(--ease);
+}
+
+.kind-chip {
+  transition:
+    background-color var(--duration-xshort) var(--ease),
+    border-color var(--duration-xshort) var(--ease),
+    color var(--duration-xshort) var(--ease),
+    transform var(--duration-xshort) var(--ease);
+}
+
+.kind-chip:active {
+  transform: scale(0.96);
+}
+
+/* ----- Cards and pickers ----- */
+
+.perf-device {
+  transition:
+    background-color var(--duration-short) var(--ease),
+    box-shadow var(--duration-short) var(--ease),
+    transform var(--duration-xshort) var(--ease);
+}
+
+.perf-device:active {
+  transform: scale(0.985);
+}
+
+.perf-device .perf-spark {
+  transition:
+    border-color var(--duration-short) var(--ease),
+    transform var(--duration-medium) var(--spring);
+}
+
+.perf-device:hover .perf-spark {
+  border-color: var(--accent-line);
+  transform: translateY(-1px);
+}
+
+.app-pick-row {
+  transition:
+    background-color var(--duration-xshort) var(--ease),
+    box-shadow var(--duration-xshort) var(--ease),
+    transform var(--duration-xshort) var(--ease);
+}
+
+.app-pick-row .proc-icon {
+  transition: transform var(--duration-short) var(--spring);
+}
+
+.app-pick-row:hover .proc-icon {
+  transform: scale(1.15);
+}
+
+.app-pick-row:active {
+  transform: scale(0.99);
+}
+
+.app-chosen {
+  animation: rise-in var(--duration-long) var(--spring) backwards;
+}
+
+.app-chosen ~ .field,
+.app-chosen ~ .check-row {
+  animation: rise-in var(--duration-long) var(--spring) backwards;
+}
+
+.app-chosen ~ .field:nth-of-type(2) {
+  animation-delay: 40ms;
+}
+
+.app-chosen ~ .check-row {
+  animation-delay: 80ms;
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.field-error,
+.update-warning {
+  animation: shake 320ms var(--ease) both;
+}
+
+@keyframes shake {
+  20% {
+    transform: translateX(-3px);
+  }
+  45% {
+    transform: translateX(3px);
+  }
+  70% {
+    transform: translateX(-1.5px);
+  }
+}
+
+/* ----- Buttons: icons answer the pointer ----- */
+
+.btn svg,
+.icon-btn svg {
+  transition: transform var(--duration-medium) var(--spring);
+}
+
+.btn:hover:not(:disabled) svg.lucide-refresh-cw,
+.icon-btn:hover:not(:disabled) svg.lucide-refresh-cw {
+  transform: rotate(120deg);
+}
+
+.btn:hover:not(:disabled) svg.lucide-plus {
+  transform: rotate(90deg);
+}
+
+.btn:hover:not(:disabled) svg.lucide-cloud-download,
+.btn:hover:not(:disabled) svg.lucide-download {
+  transform: translateY(1.5px);
+}
+
+.btn:hover:not(:disabled) svg.lucide-trash-2 {
+  transform: rotate(-8deg);
+}
+
+.icon-btn:active:not(:disabled) svg {
+  transform: scale(0.88);
+}
+
+/* Switches and checkboxes */
+
+.toggle:active .toggle-knob {
+  transform: scaleX(1.15);
+}
+
+.toggle.is-on:active .toggle-knob {
+  transform: translateX(1.125rem) scaleX(1.15);
+}
+
+.check-row input {
+  transition: transform var(--duration-xshort) var(--ease);
+}
+
+.check-row:active input:not(:disabled) {
+  transform: scale(0.88);
+}
+
+/* ----- Drag and drop ----- */
+
+.drop-zone {
+  animation: drop-in var(--duration-medium) var(--spring) both;
+}
+
+.drop-zone::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 45%, transparent);
+  animation: drop-glow 1.6s var(--ease) infinite;
+}
+
+.drop-zone svg {
+  animation: drop-bob 1.6s var(--ease-inout-bold) infinite;
+}
+
+@keyframes drop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+
+@keyframes drop-glow {
+  70% {
+    box-shadow: 0 0 0 10px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@keyframes drop-bob {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+/* ----- Update dialog ----- */
+
+.update-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-100);
+}
+
+.update-title svg {
+  color: var(--accent-text);
+  animation: sparkle 2.4s var(--ease-inout-bold) 400ms 2;
+}
+
+@keyframes sparkle {
+  0%,
+  100% {
+    transform: rotate(0) scale(1);
+  }
+  30% {
+    transform: rotate(-12deg) scale(1.15);
+  }
+  60% {
+    transform: rotate(8deg) scale(1);
+  }
+}
+
+.update-notes {
+  max-height: 16rem;
+  overflow-y: auto;
+  padding: var(--space-150) var(--space-200);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  box-shadow: var(--inset-lo);
+  color: var(--text);
+  font-size: var(--font-size-small);
+  line-height: 1.5;
+  animation: rise-in var(--duration-long) var(--spring) 60ms backwards;
+}
+
+.update-notes:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.update-notes > :first-child {
+  margin-top: 0;
+}
+
+.update-notes > :last-child {
+  margin-bottom: 0;
+}
+
+.update-notes h3 {
+  margin: 1em 0 0.35em;
+  color: var(--text-subtle);
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.update-notes ul {
+  margin: 0;
+  padding-left: 1.2em;
+  list-style: disc;
+}
+
+.update-notes li::marker {
+  color: var(--accent-text);
+}
+
+.update-notes li + li {
+  margin-top: 0.3em;
+}
+
+.update-notes code {
+  padding: 0 0.3em;
+  border-radius: 4px;
+  background: var(--wash-2);
+  font-size: 0.95em;
+}
+
+.update-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-075);
+  color: var(--text-subtle);
+  font-size: var(--font-size-small);
+  animation: rise-in var(--duration-medium) var(--ease) backwards;
+}
+
+.update-progress .progress-fill {
+  transition: transform var(--duration-medium) var(--ease);
+}
+
+.update-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-100);
+  margin: 0;
+  color: var(--text-warning, var(--text-danger));
+  font-size: var(--font-size-small);
+}
+
+.update-warning svg {
+  flex: none;
+  margin-top: 0.15rem;
+}
+
+/* ----- Reduce motion: keep colour changes, drop the movement ----- */
+
+@media (prefers-reduced-motion: reduce) {
+  .main > .page,
+  .props-tabpanel,
+  .props-panel > .props-body,
+  .nav-item.is-selected svg,
+  .ptable-th-button svg,
+  .ptable-row.is-selected .lozenge,
+  .app-chosen,
+  .app-chosen ~ *,
+  .field-error,
+  .update-warning,
+  .drop-zone,
+  .drop-zone::before,
+  .drop-zone svg,
+  .update-title svg,
+  .update-notes,
+  .update-progress {
+    animation: none !important;
+  }
+
+  .nav-item:hover svg,
+  .ptable-row:hover .proc-icon,
+  .app-pick-row:hover .proc-icon,
+  .perf-device:hover .perf-spark,
+  .btn:hover svg,
+  .icon-btn:hover svg,
+  .kind-chip:active {
+    transform: none !important;
+  }
+
+  .processes-body {
+    transition: none;
+  }
+}

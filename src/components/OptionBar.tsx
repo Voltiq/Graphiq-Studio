@@ -1,0 +1,105 @@
+import { Activity, Maximize, Minus, Plus, Scan } from "lucide-react";
+import { formatZoom } from "../engine/view";
+import { icon } from "../lib/icons";
+import { t } from "../lib/i18n";
+import { activeDoc, bump, paintSettings, useApp } from "../state/app";
+import { TOOLS } from "../state/commands";
+import { actualSize, fit, zoomStep } from "../state/viewport";
+import { Button, IconButton } from "./ui/Button";
+import { NumberField, Slider } from "./ui/Controls";
+
+function Opt({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="opt">
+      <span className="opt-label">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+/** The current tool's settings, in a bar above the canvas. */
+export function OptionBar() {
+  const a = useApp();
+  const tool = TOOLS.find((x) => x.id === a.tool)!;
+  const Icon = icon(tool.icon)!;
+  const s = paintSettings();
+  const doc = activeDoc();
+  const set = (patch: Partial<NonNullable<typeof s>>) => {
+    Object.assign(s!, patch);
+    bump();
+  };
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+
+  return (
+    <div className="optbar" role="toolbar" aria-label={t("Tool options")}>
+      <div className="toolchip">
+        <span className="toolchip-icon">
+          <Icon size={14} aria-hidden="true" />
+        </span>
+        {t(tool.label)}
+      </div>
+      <span className="vsep" aria-hidden="true" />
+
+      {s && (
+        <>
+          <Opt label={t("Size")}>
+            <Slider className="opt-slider" label={t("Brush size")} value={s.size} min={1} max={a.tool === "pencil" ? 64 : 1000} gamma={2.6} onChange={(v) => set({ size: v })} format={(v) => `${v} px`} />
+            <NumberField label={t("Brush size")} value={s.size} min={1} max={2000} suffix="px" width="4.75rem" onChange={(v) => set({ size: v })} />
+          </Opt>
+          {a.tool !== "pencil" && (
+            <>
+              <Opt label={t("Hardness")}>
+                <Slider className="opt-slider" label={t("Hardness")} value={Math.round(s.hardness * 100)} min={0} max={100} defaultValue={80} format={(v) => `${v}%`} onChange={(v) => set({ hardness: v / 100 })} />
+                <output className="opt-value">{pct(s.hardness)}</output>
+              </Opt>
+              <Opt label={t("Opacity")}>
+                <Slider className="opt-slider" label={t("Opacity")} value={Math.round(s.opacity * 100)} min={1} max={100} defaultValue={100} format={(v) => `${v}%`} onChange={(v) => set({ opacity: v / 100 })} />
+                <output className="opt-value">{pct(s.opacity)}</output>
+              </Opt>
+              <Opt label={t("Flow")}>
+                <Slider className="opt-slider" label={t("Flow")} value={Math.round(s.flow * 100)} min={1} max={100} defaultValue={100} format={(v) => `${v}%`} onChange={(v) => set({ flow: v / 100 })} />
+                <output className="opt-value">{pct(s.flow)}</output>
+              </Opt>
+              <Opt label={t("Smoothing")}>
+                <Slider className="opt-slider opt-slider-short" label={t("Smoothing")} value={Math.round(s.smoothing * 100)} min={0} max={100} defaultValue={20} format={(v) => `${v}%`} onChange={(v) => set({ smoothing: v / 100 })} />
+              </Opt>
+              <span className="vsep" aria-hidden="true" />
+              <IconButton
+                icon={Activity}
+                label={t("Pen pressure changes the size")}
+                selected={s.pressureSize}
+                appearance={s.pressureSize ? "default" : "subtle"}
+                onClick={() => set({ pressureSize: !s.pressureSize })}
+              />
+              <Button spacing="compact" appearance="subtle" selected={s.pressureFlow} tooltip={t("Pen pressure changes the flow")} onClick={() => set({ pressureFlow: !s.pressureFlow })}>
+                {t("Flow")}
+              </Button>
+            </>
+          )}
+          {a.tool === "pencil" && <span className="opt-hint">{t("Hard pixels, no smoothing: for pixel art and masks.")}</span>}
+        </>
+      )}
+
+      {a.tool === "picker" && (
+        <span className="opt-hint">{t("Left click picks the primary colour, right click the secondary. Hold Ctrl to pick from the whole image instead of the layer.")}</span>
+      )}
+
+      {(a.tool === "zoom" || a.tool === "pan") && doc && (
+        <>
+          <IconButton icon={Minus} label={t("Zoom out")} shortcut="Ctrl+-" onClick={() => zoomStep(doc, -1)} />
+          <output className="opt-value opt-zoom">{doc.view ? formatZoom(doc.view.zoom) : ""}</output>
+          <IconButton icon={Plus} label={t("Zoom in")} shortcut="Ctrl++" onClick={() => zoomStep(doc, 1)} />
+          <span className="vsep" aria-hidden="true" />
+          <Button spacing="compact" iconBefore={Maximize} shortcut="Ctrl+B" onClick={() => fit(doc)}>
+            {t("Zoom to window")}
+          </Button>
+          <Button spacing="compact" iconBefore={Scan} shortcut="Ctrl+0" onClick={() => actualSize(doc)}>
+            {t("Actual size")}
+          </Button>
+          {a.tool === "zoom" && <span className="opt-hint">{t("Click to zoom in, right click or Alt+click to zoom out.")}</span>}
+        </>
+      )}
+
+    </div>
+  );
+}

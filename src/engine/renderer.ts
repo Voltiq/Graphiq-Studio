@@ -1,0 +1,539 @@
+/*
+ * Everything that draws: compositing the layers of a tile, drawing the view,
+ * brush dabs, baking strokes into layers, moving tiles through transforms and
+ * reading pixels back.
+ *
+ * Compositing is per tile and only for tiles marked dirty, visible ones first,
+ * with a cap per frame so a big change never freezes the window: the rest
+ * follows on the next frames.
+ */
+
+import { BLEND_INDEX } from "./blend";
+import { getGpu, giveMaskTexture, T, takeMaskTexture, takeTileTexture } from "./context";
+import { onFreeComposite, type Doc, type Layer, type Stroke } from "./document";
+import { bindTarget, createTexture, deleteTexture } from "./gl";
+import { Tile } from "./tile";
+
+let scratch: [WebGLTexture, WebGLTexture] | null = null;
+const freeComp: WebGLTexture[] = [];
+
+function scratchPair(): [WebGLTexture, WebGLTexture] {
+  if (!scratch) {
+    const { gl } = getGpu();
+    scratch = [createTexture(gl, T, T), createTexture(gl, T, T)];
+    for (const s of scratch) {
+      gl.bindTexture(gl.TEXTURE_2D, s);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    }
+  }
+  return scratch;
+}
+
+function takeCompTexture(): WebGLTexture {
+  return freeComp.pop() ?? createTexture(getGpu().gl, T, T, { mipmaps: true });
+}
+
+export function freeCompTexture(tex: WebGLTexture) {
+  if (freeComp.length < 64) freeComp.push(tex);
+  else deleteTexture(getGpu().gl, tex);
+}
+onFreeComposite(freeCompTexture);
+
+function setQuad(u: Record<string, WebGLUniformLocation>, rect: [number, number, number, number], uv: [number, number, number, number], target: [number, number], flip = 1) {
+  const { gl } = getGpu();
+  gl.uniform4f(u.u_rect, ...rect);
+  gl.uniform4f(u.u_uv, ...uv);
+  gl.uniform2f(u.u_target, ...target);
+  gl.uniform1f(u.u_flip, flip);
+}
+
+/** Layers that show something in tile `idx`, bottom first. */
+function contributors(doc: Doc, idx: number): Layer[] {
+  const s = doc.stroke;
+  return doc.layers.filter((l) => l.visible && l.opacity > 0 && (l.tiles[idx] || (s && s.layerId === l.id && s.tiles.has(idx) && s.mode === 1)));
+}
+
+interface Pass {
+  tile: Tile | null;
+  opacity: number;
+  mode: number;
+  strokeTex?: WebGLTexture;
+  stroke?: Stroke;
+}
+
+/** Composites `passes` (bottom first) for tile `idx` into `target`, through the scratch pair. */
+function stackInto(doc: Doc, idx: number, passes: Pass[], target: WebGLTexture) {
+  const g = getGpu();
+  const { gl } = g;
+  const [a, b] = scratchPair();
+  const { x, y } = doc.tileRect(idx);
+  const u = g.composite.u;
+  gl.useProgram(g.composite.program);
+  gl.bindVertexArray(g.quad);
+  gl.disable(gl.BLEND);
+  setQuad(u, [0, 0, T, T], [0, 0, 1, 1], [T, T]);
+  gl.uniform1i(u.u_backdrop, 0);
+  gl.uniform1i(u.u_src, 1);
+  gl.uniform1i(u.u_stroke, 2);
+  gl.uniform2f(u.u_origin, x, y);
+  let back: WebGLTexture | null = null;
+  passes.forEach((pass, i) => {
+    const to = i === passes.length - 1 ? target : i % 2 === 0 ? a : b;
+    bindTarget(gl, to, T, T);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, back);
+    gl.uniform1i(u.u_hasBackdrop, back ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, pass.tile ? pass.tile.tex() : null);
+    gl.uniform1i(u.u_hasSrc, pass.tile ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, pass.strokeTex ?? null);
+    gl.uniform1i(u.u_strokeMode, pass.strokeTex ? pass.stroke!.mode : 0);
+    if (pass.strokeTex) {
+      gl.uniform4f(u.u_strokeColor, ...pass.stroke!.color);
+      gl.uniform1f(u.u_strokeOpacity, pass.stroke!.opacity);
+    }
+    gl.uniform1f(u.u_opacity, pass.opacity);
+    gl.uniform1i(u.u_mode, pass.mode);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    back = to;
+  });
+}
+
+/** Rebuilds one composite tile. Returns how many layer passes it took. */
+export function compositeTile(doc: Doc, idx: number): number {
+  const { gl } = getGpu();
+  const layers = contributors(doc, idx);
+  if (layers.length === 0) {
+    if (doc.comp[idx]) freeCompTexture(doc.comp[idx]!);
+    doc.comp[idx] = null;
+    return 0;
+  }
+  const comp = (doc.comp[idx] ??= takeCompTexture());
+  const s = doc.stroke;
+  stackInto(
+    doc,
+    idx,
+    layers.map((l) => {
+      const strokeTex = s && s.layerId === l.id ? s.tiles.get(idx) : undefined;
+      return { tile: l.tiles[idx], opacity: l.opacity, mode: BLEND_INDEX[l.blend], strokeTex, stroke: s ?? undefined };
+    }),
+    comp,
+  );
+  gl.bindTexture(gl.TEXTURE_2D, comp);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  return layers.length;
+}
+
+/**
+ * Layers merged into new tiles: each with its own opacity and blend mode over
+ * the ones below, the bottom one as if normal at full opacity when `asBase`.
+ */
+export function mergeTiles(doc: Doc, layers: Layer[], asBase = true): (Tile | null)[] {
+  const out: (Tile | null)[] = new Array(doc.tileCount).fill(null);
+  for (let idx = 0; idx < doc.tileCount; idx++) {
+    const passes: Pass[] = layers
+      .map((l, i) => ({ tile: l.tiles[idx], opacity: asBase && i === 0 ? 1 : l.opacity, mode: asBase && i === 0 ? 0 : BLEND_INDEX[l.blend] }))
+      .filter((p) => p.tile);
+    if (!passes.length) continue;
+    const tex = takeTileTexture();
+    stackInto(doc, idx, passes, tex);
+    out[idx] = new Tile(tex).retain();
+  }
+  return out;
+}
+
+/**
+ * Composites dirty tiles, the ones in `visible` (tile indices) first, until
+ * about `budget` layer passes are done. Returns true when tiles are left.
+ */
+export function processDirty(doc: Doc, visible: number[] | null, budget = 600): boolean {
+  if (doc.dirty.size === 0) return false;
+  let spent = 0;
+  const order = visible ? [...visible.filter((i) => doc.dirty.has(i)), ...[...doc.dirty].filter((i) => !visible.includes(i))] : [...doc.dirty];
+  for (const idx of order) {
+    if (spent >= budget) break;
+    doc.dirty.delete(idx);
+    if (idx >= doc.tileCount) continue;
+    spent += compositeTile(doc, idx) + 1;
+  }
+  return doc.dirty.size > 0;
+}
+
+/** Composites everything that's out of date, however long it takes (before export or reading pixels). */
+export function flush(doc: Doc) {
+  while (processDirty(doc, null, 100000));
+}
+
+export interface DrawOptions {
+  /** Canvas size in device pixels. */
+  width: number;
+  height: number;
+  dpr: number;
+  checkerLight: [number, number, number];
+  checkerDark: [number, number, number];
+}
+
+/** Tiles of `doc` that are on screen in `view`. */
+export function visibleTiles(doc: Doc, width: number, height: number): number[] {
+  const v = doc.view;
+  if (!v) return [];
+  const x0 = Math.max(0, -v.x / v.zoom);
+  const y0 = Math.max(0, -v.y / v.zoom);
+  const x1 = Math.min(doc.width, (width - v.x) / v.zoom);
+  const y1 = Math.min(doc.height, (height - v.y) / v.zoom);
+  if (x1 <= x0 || y1 <= y0) return [];
+  return doc.tilesIn(x0, y0, x1, y1);
+}
+
+export function drawView(doc: Doc, o: DrawOptions) {
+  const g = getGpu();
+  const { gl } = g;
+  const v = doc.view;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, o.width, o.height);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  if (!v) return;
+  gl.bindVertexArray(g.quad);
+  const ox = Math.round(v.x);
+  const oy = Math.round(v.y);
+  const w = doc.width * v.zoom;
+  const h = doc.height * v.zoom;
+
+  // Transparency checkerboard under the image.
+  gl.disable(gl.BLEND);
+  gl.useProgram(g.checker.program);
+  const cu = g.checker.u;
+  setQuad(cu, [ox, oy, w, h], [0, 0, 1, 1], [o.width, o.height], -1);
+  gl.uniform2f(cu.u_anchor, ox, oy);
+  gl.uniform1f(cu.u_size, Math.max(4, Math.round(8 * o.dpr)));
+  gl.uniform3f(cu.u_light, ...o.checkerLight);
+  gl.uniform3f(cu.u_dark, ...o.checkerDark);
+  gl.uniform1f(cu.u_screenH, o.height);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+  // The composite, tile by tile.
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.useProgram(g.copy.program);
+  const u = g.copy.u;
+  gl.uniform1i(u.u_tex, 0);
+  gl.uniform1f(u.u_alpha, 1);
+  gl.activeTexture(gl.TEXTURE0);
+  for (const idx of visibleTiles(doc, o.width, o.height)) {
+    const tex = doc.comp[idx];
+    if (!tex) continue;
+    const r = doc.tileRect(idx);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    setQuad(u, [ox + r.x * v.zoom, oy + r.y * v.zoom, r.w * v.zoom, r.h * v.zoom], [0, 0, r.w / T, r.h / T], [o.width, o.height], -1);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+  gl.disable(gl.BLEND);
+}
+
+// ----- Brush -----
+
+/** A blank (fully transparent) tile. */
+function blankTile(): WebGLTexture {
+  const { gl } = getGpu();
+  const tex = takeTileTexture();
+  bindTarget(gl, tex, T, T);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  return tex;
+}
+
+/**
+ * Draws dabs (x, y, radius, flow, in image pixels; four floats each) into the
+ * stroke's coverage tiles. Returns the tiles touched.
+ */
+export function drawDabs(doc: Doc, stroke: Stroke, dabs: Float32Array, hardness: number, aliased: boolean): number[] {
+  const g = getGpu();
+  const { gl } = g;
+  const n = dabs.length / 4;
+  if (n === 0) return [];
+  // Which dabs land on which tile.
+  const perTile = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) {
+    const x = dabs[i * 4];
+    const y = dabs[i * 4 + 1];
+    const r = dabs[i * 4 + 2] + 1.5;
+    for (const idx of doc.tilesIn(x - r, y - r, x + r, y + r)) {
+      let list = perTile.get(idx);
+      if (!list) perTile.set(idx, (list = []));
+      list.push(i);
+    }
+  }
+  gl.useProgram(g.dab.program);
+  gl.bindVertexArray(g.dabVao);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
+  gl.uniform2f(g.dab.u.u_target, T, T);
+  gl.uniform1f(g.dab.u.u_hardness, hardness);
+  gl.uniform1i(g.dab.u.u_aliased, aliased ? 1 : 0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, g.dabBuffer);
+  for (const [idx, list] of perTile) {
+    let tex = stroke.tiles.get(idx);
+    if (!tex) {
+      tex = takeMaskTexture();
+      bindTarget(gl, tex, T, T);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      stroke.tiles.set(idx, tex);
+    } else {
+      bindTarget(gl, tex, T, T);
+    }
+    const data = new Float32Array(list.length * 4);
+    list.forEach((d, j) => data.set(dabs.subarray(d * 4, d * 4 + 4), j * 4));
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
+    const r = doc.tileRect(idx);
+    gl.uniform2f(g.dab.u.u_offset, r.x, r.y);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, list.length);
+    doc.dirty.add(idx);
+  }
+  gl.disable(gl.BLEND);
+  gl.bindVertexArray(null);
+  return [...perTile.keys()];
+}
+
+/** Bakes the stroke into new tiles for its layer; the caller makes the history step. */
+export function bakeStroke(doc: Doc, stroke: Stroke): Map<number, Tile | null> {
+  const g = getGpu();
+  const { gl } = g;
+  const layer = doc.layer(stroke.layerId);
+  const out = new Map<number, Tile | null>();
+  if (!layer) return out;
+  gl.useProgram(g.merge.program);
+  gl.bindVertexArray(g.quad);
+  gl.disable(gl.BLEND);
+  const u = g.merge.u;
+  setQuad(u, [0, 0, T, T], [0, 0, 1, 1], [T, T]);
+  gl.uniform1i(u.u_src, 1);
+  gl.uniform1i(u.u_stroke, 2);
+  gl.uniform1i(u.u_strokeMode, stroke.mode);
+  gl.uniform4f(u.u_strokeColor, ...stroke.color);
+  gl.uniform1f(u.u_strokeOpacity, stroke.opacity);
+  for (const [idx, mask] of stroke.tiles) {
+    const src = layer.tiles[idx];
+    if (!src && stroke.mode === 2) continue;
+    const tex = takeTileTexture();
+    bindTarget(gl, tex, T, T);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, src ? src.tex() : null);
+    gl.uniform1i(u.u_hasSrc, src ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, mask);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    out.set(idx, new Tile(tex));
+  }
+  return out;
+}
+
+export function releaseStroke(stroke: Stroke) {
+  for (const t of stroke.tiles.values()) giveMaskTexture(t);
+  stroke.tiles.clear();
+}
+
+// ----- Pixels in and out -----
+
+/** A layer made from an image (or any texture source), placed at (0, 0). */
+export function tilesFromImage(doc: Doc, source: TexImageSource | { data: Uint8Array | Uint8ClampedArray; width: number; height: number; premultiplied?: boolean }): (Tile | null)[] {
+  const { gl } = getGpu();
+  const tiles: (Tile | null)[] = new Array(doc.tileCount).fill(null);
+  const raw = "data" in source;
+  const sw = raw ? source.width : (source as ImageBitmap).width;
+  const sh = raw ? source.height : (source as ImageBitmap).height;
+  if (raw && "premultiplied" in source && source.premultiplied) gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  if (raw) gl.pixelStorei(gl.UNPACK_ROW_LENGTH, sw);
+  for (let idx = 0; idx < doc.tileCount; idx++) {
+    const r = doc.tileRect(idx);
+    const w = Math.min(r.w, sw - r.x);
+    const h = Math.min(r.h, sh - r.y);
+    if (w <= 0 || h <= 0) continue;
+    const tex = blankTile();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, r.x);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, r.y);
+    if (raw) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(source.data.buffer, source.data.byteOffset, source.data.byteLength));
+    } else {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, source as TexImageSource);
+    }
+    tiles[idx] = new Tile(tex).retain();
+  }
+  gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+  gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+  gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  return tiles;
+}
+
+/** A layer filled with one colour (straight RGBA, 0–255). */
+export function solidTiles(doc: Doc, rgba: [number, number, number, number]): (Tile | null)[] {
+  const { gl } = getGpu();
+  const a = rgba[3] / 255;
+  return Array.from({ length: doc.tileCount }, () => {
+    const tex = takeTileTexture();
+    bindTarget(gl, tex, T, T);
+    gl.clearColor((rgba[0] / 255) * a, (rgba[1] / 255) * a, (rgba[2] / 255) * a, a);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    return new Tile(tex).retain();
+  });
+}
+
+/** The flattened image as straight RGBA, row by row from the top. */
+export function readComposite(doc: Doc): Uint8ClampedArray {
+  flush(doc);
+  const { gl } = getGpu();
+  const out = new Uint8ClampedArray(doc.width * doc.height * 4);
+  const buf = new Uint8Array(T * T * 4);
+  for (let idx = 0; idx < doc.tileCount; idx++) {
+    const tex = doc.comp[idx];
+    if (!tex) continue;
+    const r = doc.tileRect(idx);
+    bindTarget(gl, tex, T, T);
+    gl.readPixels(0, 0, r.w, r.h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    for (let row = 0; row < r.h; row++) {
+      const src = row * r.w * 4;
+      out.set(buf.subarray(src, src + r.w * 4), ((r.y + row) * doc.width + r.x) * 4);
+    }
+  }
+  unpremultiply(out);
+  return out;
+}
+
+export function unpremultiply(px: Uint8ClampedArray | Uint8Array) {
+  for (let i = 0; i < px.length; i += 4) {
+    const a = px[i + 3];
+    if (a === 0 || a === 255) continue;
+    const k = 255 / a;
+    px[i] = Math.min(255, Math.round(px[i] * k));
+    px[i + 1] = Math.min(255, Math.round(px[i + 1] * k));
+    px[i + 2] = Math.min(255, Math.round(px[i + 2] * k));
+  }
+}
+
+/** One pixel, straight RGBA 0–255: from a layer, or from the composite when `layer` is null. */
+export function readPixel(doc: Doc, x: number, y: number, layer: Layer | null): [number, number, number, number] | null {
+  x = Math.floor(x);
+  y = Math.floor(y);
+  if (x < 0 || y < 0 || x >= doc.width || y >= doc.height) return null;
+  const idx = Math.floor(y / T) * doc.cols + Math.floor(x / T);
+  let tex: WebGLTexture | null;
+  if (layer) {
+    tex = layer.tiles[idx]?.tex() ?? null;
+  } else {
+    if (doc.dirty.has(idx)) {
+      doc.dirty.delete(idx);
+      compositeTile(doc, idx);
+    }
+    tex = doc.comp[idx];
+  }
+  if (!tex) return [0, 0, 0, 0];
+  const { gl } = getGpu();
+  const r = doc.tileRect(idx);
+  bindTarget(gl, tex, T, T);
+  const px = new Uint8Array(4);
+  gl.readPixels(x - r.x, y - r.y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  unpremultiply(px);
+  return [px[0], px[1], px[2], px[3]];
+}
+
+/**
+ * A small picture of a layer (or the composite when `layer` is null), fitted into
+ * `maxW` × `maxH`, as straight RGBA. Drawn at twice the size, for the caller to
+ * scale down smoothly.
+ */
+export function thumbnail(doc: Doc, layer: Layer | null, maxW: number, maxH: number): ImageData | null {
+  const g = getGpu();
+  const { gl } = g;
+  const scale = Math.min(maxW / doc.width, maxH / doc.height) * 2;
+  const w = Math.max(1, Math.round(doc.width * scale));
+  const h = Math.max(1, Math.round(doc.height * scale));
+  if (!layer) flush(doc);
+  const target = createTexture(gl, w, h);
+  bindTarget(gl, target, w, h);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.useProgram(g.copy.program);
+  gl.bindVertexArray(g.quad);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.uniform1i(g.copy.u.u_tex, 0);
+  gl.uniform1f(g.copy.u.u_alpha, 1);
+  gl.activeTexture(gl.TEXTURE0);
+  for (let idx = 0; idx < doc.tileCount; idx++) {
+    const tex = layer ? layer.tiles[idx]?.tex() : doc.comp[idx];
+    if (!tex) continue;
+    const r = doc.tileRect(idx);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    if (layer) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    setQuad(g.copy.u, [r.x * scale, r.y * scale, r.w * scale, r.h * scale], [0, 0, r.w / T, r.h / T], [w, h]);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (layer) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  }
+  gl.disable(gl.BLEND);
+  const px = new Uint8ClampedArray(w * h * 4);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  deleteTexture(gl, target);
+  unpremultiply(px);
+  return new ImageData(px, w, h);
+}
+
+// ----- Transforms -----
+
+/** A 2D affine transform as a column-major 3×3 matrix for GLSL. */
+export type Affine = [number, number, number, number, number, number];
+
+const apply = (m: Affine, x: number, y: number): [number, number] => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+
+/**
+ * The tiles of `layer` moved through `m` (image pixels to image pixels) onto a
+ * grid of `cols` × `rows`, sampled with nearest neighbour: exact for flips and
+ * quarter turns. Tiles that end up empty are left out.
+ */
+export function transformTiles(doc: Doc, layer: Layer, m: Affine, cols: number, rows: number): (Tile | null)[] {
+  const g = getGpu();
+  const { gl } = g;
+  const out: (Tile | null)[] = new Array(cols * rows).fill(null);
+  const sources = new Map<number, number[]>();
+  layer.tiles.forEach((t, idx) => {
+    if (!t) return;
+    const r = doc.tileRect(idx);
+    const pts = [apply(m, r.x, r.y), apply(m, r.x + T, r.y), apply(m, r.x, r.y + T), apply(m, r.x + T, r.y + T)];
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    const c0 = Math.max(0, Math.floor(Math.min(...xs) / T));
+    const c1 = Math.min(cols - 1, Math.floor((Math.max(...xs) - 1) / T));
+    const r0 = Math.max(0, Math.floor(Math.min(...ys) / T));
+    const r1 = Math.min(rows - 1, Math.floor((Math.max(...ys) - 1) / T));
+    for (let rr = r0; rr <= r1; rr++)
+      for (let cc = c0; cc <= c1; cc++) {
+        const d = rr * cols + cc;
+        if (!sources.has(d)) sources.set(d, []);
+        sources.get(d)!.push(idx);
+      }
+  });
+  gl.useProgram(g.xform.program);
+  gl.bindVertexArray(g.quad);
+  gl.disable(gl.BLEND);
+  const u = g.xform.u;
+  gl.uniform1i(u.u_tex, 0);
+  gl.uniform1f(u.u_alpha, 1);
+  gl.uniform2f(u.u_target, T, T);
+  gl.uniformMatrix3fv(u.u_m, false, [m[0], m[1], 0, m[2], m[3], 0, m[4], m[5], 1]);
+  gl.activeTexture(gl.TEXTURE0);
+  for (const [d, list] of sources) {
+    const tex = blankTile();
+    gl.uniform2f(u.u_offset, (d % cols) * T, Math.floor(d / cols) * T);
+    for (const s of list) {
+      const r = doc.tileRect(s);
+      gl.bindTexture(gl.TEXTURE_2D, layer.tiles[s]!.tex());
+      gl.uniform4f(u.u_src, r.x, r.y, T, T);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    out[d] = new Tile(tex).retain();
+  }
+  return out;
+}

@@ -1,0 +1,205 @@
+# Graphiq Studio — Roadmap
+
+A professional photo editor for Windows, modelled on Photoshop and Affinity Photo, with Paint.NET's keyboard
+shortcuts. Built with Tauri 2, Rust and React, in the Graphiq design language shared with Inq, Logiq, Tasq
+and Disq Studio. Everything runs on your PC: no account, no upload, no server; the only network call is the
+update check.
+
+`[x]` = done, `[ ]` = to do. Work top to bottom: each milestone builds on the one before it, and each ends in
+a released version with its own `CHANGELOG.md` section.
+
+**Ground rules for every milestone**
+
+- **The GPU draws, the CPU thinks.** Layers live on the GPU as 512 px tiles (WebGL2), allocated only where
+  there are pixels. Compositing, blend modes, brushes, adjustments and filters are shaders; only the tiles
+  that changed are recomposited. Rust does file formats, decoding, encoding and heavy batch work on its own
+  threads.
+- **Performance budgets**, measured on an 8000 × 6000 image with 20 layers on a mid-range laptop and written
+  down here at each release:
+  | What | Budget |
+  | --- | --- |
+  | Brush: pointer to pixels on screen | ≤ 1 frame (16 ms) at 500 px brush |
+  | Zoom and pan | 60 fps, no hitch at any zoom |
+  | Open a 24 MP JPEG | < 600 ms |
+  | Gaussian blur 50 px on 48 MP | < 300 ms |
+  | Adjustment slider drag (live preview) | 60 fps |
+  | Undo / redo of a stroke | < 50 ms |
+  | Idle CPU with a document open | ~0 % |
+- **Never lose work.** Every change can be undone; closing with unsaved changes asks; autosave and crash
+  recovery keep a copy.
+- **Every control is the app's own**: dropdowns, menus, dialogs, sliders, number fields, colour pickers,
+  tooltips and the title bar are drawn by Graphiq Studio, never by Windows or the web view.
+- **Paint.NET's keys.** Shortcuts follow Paint.NET's documentation (single-letter tools that cycle within a
+  group, `Ctrl+Shift+N` new layer, `F4` layer properties, `Ctrl+L` levels…); where Paint.NET has no key, the
+  Photoshop one is used if it does not clash.
+
+---
+
+## v0.1 — Foundation: canvas, layers, brush
+
+### Project
+- [ ] Public repository `Voltiq/Graphiq-Studio`, MIT license; the web version renamed to `Graphiq-Studio-Web`
+- [ ] Tauri 2 + React 19 + TypeScript + Vite scaffold; Rust 2021 backend
+- [ ] CI (type check, vitest, `cargo test`, release build) and a release workflow for `vX.Y.Z` tags: NSIS
+      installer, signed update files and `latest.json`
+- [ ] `scripts/bump.mjs` and `npm run installer` (local installer into `release\`)
+
+### Design system and control kit
+- [ ] Graphiq tokens (Graphite dark, Porcelain light, one violet accent), Geist and Geist Mono
+- [ ] Own title bar: icon, name, document in view, minimise / maximise / close
+- [ ] Controls: button, icon button, dropdown, menu and menu bar, tooltip, slider (with value bubble and
+      bipolar mode), scrub-able number field, switch, segmented control, checkbox, modal dialog, confirm
+      dialog, toasts
+- [ ] Colour picker: saturation/value square, hue and opacity strips, hex field, RGB/HSV fields, recent
+      colours; primary and secondary colour with swap (`X`)
+
+### Canvas
+- [ ] WebGL2 compositor: tiled layers (256 px), only dirty tiles recomposited, checkerboard transparency
+- [ ] Smooth zoom (wheel, `Ctrl+wheel`, pinch, `Ctrl++` / `Ctrl+-`), pan (`Space`+drag, middle drag, `H`),
+      fit (`Ctrl+B`), actual size (`Ctrl+0`); animated, cursor-anchored; pixel-exact sampling past 100 %
+- [ ] Document tabs (`Ctrl+Tab`, `Ctrl+PgUp/PgDn`, `Alt+1…9`); unsaved dot; close asks to save
+- [ ] New image dialog (size presets, background), open PNG / JPEG / WebP / BMP / GIF, drag and drop files
+
+### Layers
+- [ ] Layers panel: add (`Ctrl+Shift+N`), duplicate (`Ctrl+Shift+D`), delete (`Ctrl+Shift+Delete`),
+      merge down (`Ctrl+M`), flatten (`Ctrl+Shift+F`), visibility (`Ctrl+,`), reorder by drag and by keys,
+      rename, opacity, thumbnails
+- [ ] 27 blend modes on the GPU: normal, dissolve, darken, multiply, colour burn, linear burn, darker colour,
+      lighten, screen, colour dodge, linear dodge, lighter colour, overlay, soft light, hard light, vivid
+      light, linear light, pin light, hard mix, difference, exclusion, subtract, divide, hue, saturation,
+      colour, luminosity
+- [ ] Layer properties (`F4`): name, visibility, blend mode, opacity, with live preview
+
+### Tools
+- [ ] Tool rail and option bar in the Graphiq look; Paint.NET tool keys
+- [ ] Paintbrush (`B`): size, hardness, opacity, flow, spacing; pen pressure for size and flow;
+      smoothing; opacity caps the stroke, flow builds up (as Photoshop); right button paints secondary
+- [ ] Eraser (`E`), Pencil (`P`, aliased 1 px), Colour picker (`K`, left primary / right secondary)
+- [ ] Pan (`H`) and Zoom (`Z`) tools; `[` `]` brush size, `Ctrl+[` `Ctrl+]` by 5
+
+### History and files
+- [ ] Undo / redo (`Ctrl+Z`, `Ctrl+Y`) per tile, only changed tiles stored; History panel (click to go back)
+- [ ] Export PNG, JPEG, WebP with quality
+- [ ] Settings: theme, accent; Settings › Updates; About
+
+## v0.2 — Selections
+- [ ] Rectangle, Ellipse, Lasso (freehand and polygon), Magic Wand (`S` cycles, `Shift+S` backwards)
+- [ ] Modes: replace, add (`Ctrl`), subtract (`Alt`), intersect, invert (xor); `Shift` square / circle
+- [ ] Marching ants on the GPU; selection as an 8-bit mask, so soft edges are real
+- [ ] Select all (`Ctrl+A`), deselect (`Ctrl+D`), invert (`Ctrl+I`), reselect
+- [ ] Feather, expand, contract, border, smooth; select colour range (fuzziness, live preview)
+- [ ] Quick mask (`Q`): paint a selection with any brush
+- [ ] Painting, fills, erasing and adjustments stay inside the selection
+- [ ] Move pixels (`M`) and move selection (`M` again): drag, nudge with arrows (1 px / `Ctrl` 10 px),
+      scale with handles (`Shift` keep ratio, `Alt` from centre), rotate (`Shift` 15°)
+- [ ] Cut, copy, copy merged, paste, paste into new layer, paste into new image (Windows clipboard)
+- [ ] Delete erases the selection, `Backspace` fills it with the primary colour
+- [ ] Crop to selection (`Ctrl+Shift+X`)
+
+## v0.3 — Adjustments
+- [ ] Live, GPU-previewed dialogs with before / after toggle and reset:
+      Levels (`Ctrl+L`, per channel, eyedroppers), Curves (`Ctrl+Shift+M`, per channel, points),
+      Hue / Saturation (`Ctrl+Shift+U`, per colour range), Brightness / Contrast (`Ctrl+Shift+T`),
+      Exposure (exposure, offset, gamma), Vibrance, Colour balance (shadows / midtones / highlights),
+      Black & white with channel mix (`Ctrl+Shift+G`), Channel mixer, Photo filter, Selective colour,
+      Shadows / highlights, Invert (`Ctrl+Shift+I`), Invert alpha (`Ctrl+Alt+I`), Posterize
+      (`Ctrl+Shift+P`), Threshold, Sepia (`Ctrl+Shift+E`), Gradient map, White balance (temperature / tint)
+- [ ] Auto level (`Ctrl+Shift+L`), auto contrast, auto colour
+- [ ] Histogram panel (RGB, luminance, per channel), live under the pointer
+
+## v0.4 — Filters and effects
+- [ ] Blur: Gaussian, box, motion, radial (spin and zoom), surface (edge-preserving), lens blur with bokeh,
+      tilt-shift; Sharpen: unsharp mask, smart sharpen, high pass
+- [ ] Noise: add noise (uniform, Gaussian, monochrome), reduce noise, median, dust and scratches
+- [ ] Stylise: emboss, find edges, outline, oil paint, pixelate, crystallise, halftone, glow
+- [ ] Distort: twirl, pinch / bulge, ripple, wave, polar coordinates, spherise, displace
+- [ ] Render: clouds, fractal noise, vignette, lens flare
+- [ ] Repeat last effect (`Ctrl+F`); every filter previews live on the canvas and in its dialog
+
+## v0.5 — Paint and retouch tools
+- [ ] Paint bucket (`F`): tolerance, contiguous / global (`Shift`), sample layer or image (`Ctrl`)
+- [ ] Gradient (`G`): linear, radial, angle, reflected, diamond, conical; editable stops; right drag reverses
+- [ ] Clone stamp (`L`, `Ctrl+click` source, aligned), Healing brush, Spot healing (content-aware patch
+      from the surroundings), Patch, Red-eye
+- [ ] Recolor (`R`), Dodge / Burn / Sponge, Smudge, Blur / Sharpen brush
+- [ ] Brush engine: tip shapes (round, square, textured, image tips), angle and roundness, scatter, jitter
+      (size, angle, colour), dual brush, wet edges, brush presets panel; Windows Ink and Wintab pressure,
+      tilt
+- [ ] Text (`T`): fonts on this PC, size, weight, tracking, leading, alignment, colour; editable text layers;
+      on-canvas editing
+- [ ] Shapes (`O` twice, `A` cycles shape): rectangle, rounded rectangle, ellipse, polygon, star, arrow, line
+      (`O`) with caps; fill and stroke; editable shape layers
+- [ ] Pen tool: Bézier paths, convert to selection, stroke and fill paths, Paths panel
+
+## v0.6 — Non-destructive editing
+- [ ] Layer groups (nesting, pass-through), lock pixels / position / all, colour labels
+- [ ] Layer masks (paint black / white, `Alt+click` to view, link / unlink), vector masks
+- [ ] Clipping masks (`Ctrl+Alt+G`)
+- [ ] Adjustment layers for every adjustment, editable at any time
+- [ ] Live filters (smart filters) with their own masks and blend modes, re-editable
+- [ ] Fill layers: solid colour, gradient, pattern
+- [ ] Layer effects: drop shadow, inner shadow, outer / inner glow, stroke, bevel, colour / gradient overlay
+- [ ] **Edit stack**: one panel that lists every non-destructive step on a layer in order, with on / off,
+      reorder, and a solo view of each step
+
+## v0.7 — Crop and transform
+- [ ] Crop (`C`-less: from the rail and `Enter` to commit) with ratio presets, rule-of-thirds / golden
+      overlays, straighten by drawing a line, rotate by dragging outside, perspective crop
+- [ ] Free transform, scale, rotate, skew, distort, perspective; numeric entry; `Shift` / `Alt` modifiers;
+      bicubic and Lanczos resampling
+- [ ] Warp (mesh and presets), Puppet-free liquify: push, twirl, pucker, bloat, reconstruct, freeze mask
+- [ ] Image size (`Ctrl+R`) and canvas size (`Ctrl+Shift+R`) with anchor; rotate 90° (`Ctrl+H`, `Ctrl+G`),
+      180°, arbitrary; flip horizontal / vertical (image and layer); layer rotate / zoom (`Ctrl+Shift+Z`)
+
+## v0.8 — Files
+- [ ] Native project format `.graphiq`: layers, masks, adjustment layers, history snapshots, guides; one
+      file, zipped, fast partial saves; opens the web version's `.gproj` files
+- [ ] Autosave and crash recovery
+- [ ] PSD import and export (layers, groups, masks, blend modes, opacity, text as pixels)
+- [ ] TIFF (8 / 16-bit, layers flattened), AVIF, HEIC read, ICO, TGA, QOI, JPEG XL where the codec allows
+- [ ] RAW import (DNG, CR2 / CR3, NEF, ARW, ORF, RAF, RW2) in Rust: demosaic, white balance, exposure,
+      highlight recovery, lens profile-free corrections, as a develop dialog
+- [ ] Export presets (format, size, quality, metadata, colour profile), export as / quick export,
+      file-size preview
+- [ ] Batch processing: a folder of images through a recorded action list (resize, adjust, filter, export),
+      in Rust threads with progress
+- [ ] Metadata: read EXIF / IPTC, keep or strip on export
+- [ ] Recent files, open with Graphiq Studio from Explorer (file associations), print (`Ctrl+P`)
+
+## v0.9 — Workspace
+- [ ] Command palette (`Ctrl+K`): every command, tool, filter and setting, fuzzy search, recent first
+- [ ] Keyboard shortcut editor: rebind anything, conflicts shown, reset to Paint.NET defaults
+- [ ] Panels: dock, float, collapse, reorder; F5 tools, F6 history, F7 layers, F8 colours; saved
+      workspaces (Photography, Painting, Retouch) and reset
+- [ ] Rulers (px, cm, in), guides (drag from rulers, lock, clear), grid and pixel grid, snapping to
+      guides, grid, layer edges and the canvas
+- [ ] Navigator panel; rotate the view (`R`-less: from View) without changing pixels
+- [ ] **Before / after**: split view with a draggable divider, or side by side, against any history step
+- [ ] **Smart suggestions** (offline): looks at the histogram and colours and offers fixes in one click
+      (straighten horizon, lift shadows, fix a colour cast, recover highlights), each as an adjustment layer
+- [ ] Swatches panel (save, import .aco / .ase / .gpl), colour harmonies on the colour wheel
+
+## v0.10 — Colour and depth
+- [ ] 16-bit per channel and 32-bit float documents (RGBA16F tiles), convert between depths
+- [ ] Colour management: embedded ICC profiles read and kept, sRGB / Display P3 / Adobe RGB working spaces,
+      monitor profile, soft proof
+- [ ] Colour picker: colour wheel (Paint.NET's modifiers: `Ctrl` hue only, `Alt` saturation only, `Shift`
+      15° snapping), LAB and CMYK fields, gamut warning
+- [ ] Channels panel: view and edit red, green, blue and alpha; save selection to channel
+
+## v0.11 — Languages
+- [ ] English, German, Spanish and French, following Windows or chosen in Settings; `npm test` fails when a
+      string has no translation
+
+## v1.0 — Release
+- [ ] Performance measured against the budgets above and written down here
+- [ ] Tested in the installed app with real input (WebView debug port, separate profile)
+- [ ] README with download, features, shortcuts, building, releasing
+- [ ] Updates: quiet check at start, Settings › Updates on demand, signed, passive install, restart
+
+## After 1.0
+- [ ] Content-aware fill and remove (PatchMatch on the GPU)
+- [ ] Panorama stitching and HDR merge, focus stacking
+- [ ] Frequency separation helper, dodge / burn helper layers
+- [ ] Plug-in API for filters written in WGSL / GLSL
+- [ ] WebGPU compositor where the web view supports it

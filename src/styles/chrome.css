@@ -1,0 +1,270 @@
+/* ----- Select: the Graphiq dropdown (components/ui/Select.tsx), as in Inq and Uplinq Studio ----- */
+
+.select-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-075);
+  min-width: 8.5rem;
+  max-width: 100%;
+  height: 2rem;
+  padding: 0 0.5rem 0 0.6875rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-small);
+  font-weight: var(--font-weight-medium);
+  text-align: left;
+  box-shadow: var(--inset-lo);
+  cursor: pointer;
+  transition:
+    border-color var(--duration-medium) var(--ease),
+    box-shadow var(--duration-medium) var(--ease);
+}
+
+.select-trigger:hover {
+  border-color: var(--line-2);
+}
+
+.select-trigger:focus-visible,
+.select-trigger.is-open {
+  outline: none;
+  border-color: var(--accent-line);
+  box-shadow: var(--focus-ring);
+}
+
+.select-trigger:disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.select-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-chevron {
+  flex: none;
+  color: var(--icon-subtlest);
+  transition:
+    transform var(--duration-short) var(--ease),
+    color var(--duration-short) var(--ease);
+}
+
+.select-trigger.is-open .select-chevron {
+  transform: rotate(180deg);
+  color: var(--icon);
+}
+
+/* The open list: the menu material, growing out of its trigger on a snappy spring with its corners
+   drawing in from rounder, the rows following in a short cascade. Out is quick and plain. Above
+   dialogs, as a list can open from one. */
+.menu.select-menu {
+  --select-spring: linear(0, 0.0259, 0.0918, 0.1825, 0.2862, 0.3939, 0.4992, 0.5976, 0.6864, 0.7641, 0.8302,
+    0.8849, 0.929, 0.9634, 0.9893, 1.008, 1.0208, 1.0287, 1.0329, 1.0342, 1.0335, 1.0313, 1.0283, 1.0247, 1.021,
+    1.0174, 1.014, 1.011, 1.0083, 1.006, 1.0041, 1.0025, 1.0013, 1.0004, 0.9998, 0.9993, 0.999, 0.9989, 0.9988,
+    0.9988, 0.9989, 0.999, 0.9991, 1);
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 10rem;
+  max-width: min(32rem, calc(100vw - 16px));
+  padding: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform-origin: var(--origin, top center);
+  animation:
+    select-in 510ms var(--select-spring) both,
+    select-reveal 150ms var(--ease) both;
+}
+
+.menu.select-menu.is-up {
+  animation-name: select-in-up, select-reveal;
+}
+
+.menu.select-menu[data-state="closed"] {
+  pointer-events: none;
+  animation: select-out 140ms var(--ease-in-practical) both;
+}
+
+@keyframes select-in {
+  from {
+    transform: translateY(-6px) scale(0.94);
+    border-radius: 22px;
+  }
+}
+
+@keyframes select-in-up {
+  from {
+    transform: translateY(6px) scale(0.94);
+    border-radius: 22px;
+  }
+}
+
+@keyframes select-reveal {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+  }
+  to {
+    filter: none;
+  }
+}
+
+@keyframes select-out {
+  to {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.97);
+    filter: blur(3px);
+  }
+}
+
+.menu-item.select-option {
+  grid-template-columns: minmax(0, 1fr) 1rem;
+  column-gap: 1.375rem;
+  font-size: var(--font-size-small);
+  animation: select-row 510ms var(--select-spring) both;
+}
+
+.menu.select-menu[data-state="closed"] .select-option {
+  animation: none;
+}
+
+@keyframes select-row {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+}
+
+.menu-item.select-option.is-chosen {
+  color: var(--text-selected);
+  font-weight: var(--font-weight-semibold);
+}
+
+.select-option-check {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+
+.select-option-check svg {
+  animation: select-check 320ms var(--spring) both;
+}
+
+@keyframes select-check {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu.select-menu,
+  .menu-item.select-option,
+  .select-option-check svg {
+    animation: none;
+  }
+}
+
+
+/* ----- Title bar (the window has no Windows frame), as in Inq and Uplinq Studio ----- */
+
+.titlebar {
+  position: relative;
+  z-index: 950;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  height: 2rem;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.titlebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 100%;
+  padding-left: 0.75rem;
+  min-width: 0;
+}
+
+.titlebar-icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.titlebar-name {
+  font-size: 0.75rem;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+}
+
+.titlebar-studio {
+  color: var(--text-subtlest);
+  font-weight: var(--font-weight-medium);
+}
+
+.titlebar-badge {
+  height: 1.125rem;
+  font-size: 0.625rem;
+}
+
+.titlebar-location {
+  display: flex;
+  align-items: center;
+  max-width: 40vw;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font-code);
+  font-size: 0.6875rem;
+  color: var(--text-subtlest);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.titlebar-buttons {
+  display: flex;
+  justify-content: flex-end;
+  height: 100%;
+}
+
+.titlebar-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.875rem;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-subtle);
+  cursor: default;
+  transition: background var(--duration-xshort) var(--ease);
+}
+
+.titlebar-button:hover {
+  background: color-mix(in oklab, var(--text) 10%, transparent);
+  color: var(--text);
+}
+
+.titlebar-button:active {
+  background: color-mix(in oklab, var(--text) 16%, transparent);
+}
+
+.titlebar-button.is-close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+
+.titlebar-button.is-close:active {
+  background: #b22a1c;
+  color: #fff;
+}

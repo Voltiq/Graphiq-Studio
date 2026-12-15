@@ -1,0 +1,149 @@
+/*
+ * The app's state: open documents, the tool, colours and tool settings, and
+ * preferences. One mutable object and a revision counter; components read it
+ * through `useApp()` and re-render when `bump()` is called. The engine's
+ * objects (documents, layers) are mutated in place by engine functions, then
+ * bumped.
+ */
+
+import { useSyncExternalStore } from "react";
+import type { Doc } from "../engine/document";
+
+export type ToolId = "brush" | "pencil" | "eraser" | "picker" | "pan" | "zoom";
+
+export interface Rgba {
+  r: number;
+  g: number;
+  b: number;
+  /** 0–1. */
+  a: number;
+}
+
+export interface BrushSettings {
+  /** Diameter in image pixels. */
+  size: number;
+  /** 0–1. */
+  hardness: number;
+  opacity: number;
+  flow: number;
+  /** Distance between dabs as a share of the diameter. */
+  spacing: number;
+  /** 0 (none) – 1 (strong). */
+  smoothing: number;
+  pressureSize: boolean;
+  pressureFlow: boolean;
+}
+
+export type ThemeChoice = "dark" | "light" | "system";
+
+export interface Prefs {
+  theme: ThemeChoice;
+  accent: string;
+  checkUpdates: boolean;
+  /** Most tiles kept on the GPU before history moves to memory. */
+  gpuTileBudget: number;
+}
+
+const PREFS_KEY = "graphiq-studio.prefs";
+const TOOLS_KEY = "graphiq-studio.tools";
+
+export const DEFAULT_PREFS: Prefs = { theme: "dark", accent: "#6457f0", checkUpdates: true, gpuTileBudget: 3000 };
+
+const DEFAULT_BRUSH: BrushSettings = { size: 24, hardness: 0.8, opacity: 1, flow: 1, spacing: 0.12, smoothing: 0.2, pressureSize: true, pressureFlow: false };
+
+function load<T extends object>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) return { ...fallback, ...JSON.parse(raw) };
+  } catch {
+    // Unreadable or no storage: defaults.
+  }
+  return fallback;
+}
+
+const savedTools = load(TOOLS_KEY, {
+  brush: DEFAULT_BRUSH,
+  eraser: { ...DEFAULT_BRUSH, hardness: 0.6, size: 40 },
+  pencil: { ...DEFAULT_BRUSH, size: 1, hardness: 1, spacing: 0.5, smoothing: 0, pressureSize: false },
+  primary: { r: 17, g: 19, b: 24, a: 1 } as Rgba,
+  secondary: { r: 255, g: 255, b: 255, a: 1 } as Rgba,
+  recent: [] as string[],
+});
+
+export const app = {
+  docs: [] as Doc[],
+  activeDocId: null as number | null,
+  tool: "brush" as ToolId,
+  /** The tool before a temporary one (Space for pan). */
+  springTool: null as ToolId | null,
+  primary: savedTools.primary,
+  secondary: savedTools.secondary,
+  /** Which colour the picker edits (Paint.NET's C switches it). */
+  activeColor: "primary" as "primary" | "secondary",
+  recentColors: savedTools.recent,
+  brush: { ...DEFAULT_BRUSH, ...savedTools.brush },
+  eraser: { ...DEFAULT_BRUSH, ...savedTools.eraser },
+  pencil: { ...DEFAULT_BRUSH, ...savedTools.pencil },
+  prefs: load(PREFS_KEY, DEFAULT_PREFS),
+};
+
+let rev = 0;
+const listeners = new Set<() => void>();
+let saveTimer = 0;
+
+export function bump() {
+  rev++;
+  listeners.forEach((l) => l());
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(persist, 400);
+}
+
+function persist() {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(app.prefs));
+    localStorage.setItem(
+      TOOLS_KEY,
+      JSON.stringify({ brush: app.brush, eraser: app.eraser, pencil: app.pencil, primary: app.primary, secondary: app.secondary, recent: app.recentColors }),
+    );
+  } catch {
+    // Not fatal.
+  }
+}
+
+function subscribe(fn: () => void) {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+}
+
+/** Re-renders the caller whenever the app state changes. */
+export function useApp() {
+  useSyncExternalStore(subscribe, () => rev);
+  return app;
+}
+
+export function activeDoc(): Doc | null {
+  return app.docs.find((d) => d.id === app.activeDocId) ?? null;
+}
+
+/** The settings of the painting tool in use, if it is one. */
+export function paintSettings(tool = app.tool): BrushSettings | null {
+  return tool === "brush" ? app.brush : tool === "eraser" ? app.eraser : tool === "pencil" ? app.pencil : null;
+}
+
+export function rememberColor(c: Rgba) {
+  const hex = rgbToHex(c);
+  app.recentColors = [hex, ...app.recentColors.filter((h) => h !== hex)].slice(0, 14);
+}
+
+export function rgbToHex({ r, g, b }: Rgba): string {
+  return "#" + [r, g, b].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+}
+
+export function hexToRgb(hex: string): Rgba | null {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  let h = m[1];
+  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+  const n = parseInt(h, 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255, a: 1 };
+}
