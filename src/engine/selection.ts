@@ -216,10 +216,10 @@ function uploadRaster(): WebGLTexture {
   const { gl } = getGpu();
   const tex = takeMaskTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
-  // Premultiplied white keeps the coverage in red.
+  // Premultiplied white keeps the coverage in red. (Premultiplying on upload is the app's setting
+  // everywhere; see context.ts. It's set here only to make that plain.)
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, T, T, gl.RED, gl.UNSIGNED_BYTE, rasterContext().canvas);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   return tex;
 }
 

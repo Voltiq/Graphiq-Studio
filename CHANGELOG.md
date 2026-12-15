@@ -17,6 +17,10 @@ Refining selections, colour range and quick mask.
   shows the marching ants.
 - Dialogs that preview on the canvas sit at the side without dimming the picture.
 
+### Fixed
+- After a rectangle, ellipse or lasso selection, images opened later could show wrong colours where they are
+  partly transparent.
+
 ## 0.2.0 — 2026-12-15
 
 Selections: the first part of v0.2.
