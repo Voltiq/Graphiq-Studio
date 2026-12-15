@@ -581,7 +581,6 @@ export function Viewport({ doc }: { doc: Doc }) {
     if (host.current && !isMoveTool(app.tool)) host.current.dataset.xf = "";
     drawHandles(doc);
   }, [app.tool, doc]);
-  useEffect(() => () => settle(doc), [doc]);
 
   // Wheel: scroll, Shift+wheel sideways, Ctrl+wheel (and touchpad pinch) zooms about the pointer.
   useEffect(() => {

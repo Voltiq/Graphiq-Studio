@@ -17,7 +17,8 @@ import { getGpu, giveMaskTexture, giveTileTexture, T, takeMaskTexture, takeTileT
 import { combine, commit, putSelection, tilesStep, type Doc, type FloatingView, type Layer } from "./document";
 import { bindTarget, createProgram, createTexture, deleteTexture, type Program } from "./gl";
 import type { Step } from "./history";
-import { clipRect, FULL, intersectRect, kindOf, knowTightBounds, Selection, tightBounds, type MaskTile, type Rect } from "./selection";
+import { clipRect, FULL, intersectRect, kindOf, knowTightBounds, rectMask, Selection, tightBounds, type MaskTile, type Rect } from "./selection";
+import { flush, unpremultiply } from "./renderer";
 import { Tile } from "./tile";
 import { applyAffine, IDENTITY, isExact, type Affine } from "./xform";
 
@@ -111,11 +112,10 @@ function progs() {
 
 const A = T + 2;
 
-/** Which target tiles each source tile lands on through `m`, as target → sources. */
-function targetsOf(doc: Doc, sources: Iterable<number>, m: Affine): Map<number, number[]> {
+/** Which target tiles each source tile (by key, with its corner in image pixels) lands on through `m`, as target → sources. */
+function targetsOf(doc: Doc, sources: Iterable<[number, { x: number; y: number }]>, m: Affine): Map<number, number[]> {
   const out = new Map<number, number[]>();
-  for (const idx of sources) {
-    const r = doc.tileRect(idx);
+  for (const [idx, r] of sources) {
     const pts = [applyAffine(m, r.x, r.y), applyAffine(m, r.x + T, r.y), applyAffine(m, r.x, r.y + T), applyAffine(m, r.x + T, r.y + T)];
     const xs = pts.map((p) => p[0]);
     const ys = pts.map((p) => p[1]);
@@ -161,7 +161,7 @@ export function transformSelection(doc: Doc, sel: Selection, box: Rect, m: Affin
   gl.uniform4f(p.u.u_uv, 0, 0, 1, 1);
   gl.activeTexture(gl.TEXTURE0);
   const filter = exact ? gl.NEAREST : gl.LINEAR;
-  for (const [d, list] of targetsOf(doc, sources, m)) {
+  for (const [d, list] of targetsOf(doc, sources.map((i) => [i, doc.tileRect(i)] as [number, Rect]), m)) {
     const tex = takeMaskTexture();
     bindTarget(gl, tex, T, T);
     gl.clearColor(0, 0, 0, 0);
@@ -222,8 +222,8 @@ export function boundsOf(r: Rect, m: Affine): Rect {
 
 export class Floating implements FloatingView {
   m: Affine = IDENTITY;
-  /** The lifted pixels, by tile, each (T+2)² with its apron; empty when only the selection moves. */
-  private src = new Map<number, WebGLTexture>();
+  /** The lifted pixels, by tile, each (T+2)² with its apron, and where it sat; empty when only the selection moves. */
+  private src = new Map<number, { tex: WebGLTexture; x: number; y: number }>();
   private targets = new Map<number, number[]>();
   private cache = new Map<number, WebGLTexture | null>();
   private filter = 0;
@@ -232,15 +232,22 @@ export class Floating implements FloatingView {
     private doc: Doc,
     /** The layer the pixels came from; -1 when only the selection moves. */
     readonly layerId: number,
-    /** The selection when lifted (retained), or null when the whole layer floats. */
+    /** The selection that moves with them (retained), or null when the whole layer floats. */
     readonly selection: Selection | null,
     /** What the handles go around, in image pixels before the transform. */
     readonly box: Rect,
-    /** The step that cut the pixels out of the layer: applied, but not in the history until they are put down. */
-    private hole: Step | null,
-  ) {
-    this.targets = targetsOf(doc, this.src.keys(), this.m);
-  }
+    /** The selection before this began (retained), for the history step. */
+    private selBefore: Selection | null,
+  ) {}
+
+  /** The step that cut the pixels out of the layer: applied, but not in the history until they are put down. */
+  private hole: Step | null = null;
+  /** A step taken first, such as the new layer for "Paste into new layer"; applied, put in the history with the rest. */
+  private pre: Step | null = null;
+  /** Pasted rather than lifted: putting them down changes the layer even where they never moved. */
+  private pasted = false;
+  /** The history step's name, when not the move tool's. */
+  label: string | null = null;
 
   get pixels() {
     return this.layerId >= 0;
@@ -257,14 +264,101 @@ export class Floating implements FloatingView {
       if (!sel) return null;
       const box = o.box ?? tightBounds(doc, sel);
       if (!box) return null;
-      return new Floating(doc, -1, sel.retain(), box, null);
+      return new Floating(doc, -1, sel.retain(), box, sel.retain());
     }
     if (!layer) return null;
     const box = o.box ?? (sel ? tightBounds(doc, sel) : { x: 0, y: 0, w: doc.width, h: doc.height });
     if (!box) return null;
-    const f = new Floating(doc, layer.id, sel?.retain() ?? null, box, null);
+    const f = new Floating(doc, layer.id, sel?.retain() ?? null, box, sel?.retain() ?? null);
     f.cut(layer, sel, !!o.copy);
     return f;
+  }
+
+  /**
+   * Pixels from outside (straight RGBA, `width` × `height`) floating over
+   * `layer` with their top-left corner at `at`, selected. `pre` is a step
+   * already applied that belongs with the paste (the new layer it goes into).
+   */
+  static paste(doc: Doc, layerId: number, img: { data: Uint8Array; width: number; height: number }, at: { x: number; y: number }, pre: Step | null): Floating {
+    const box = { x: at.x, y: at.y, w: img.width, h: img.height };
+    const area = clipRect(doc, box);
+    const sel = area.w > 0 && area.h > 0 ? new Selection(rectMask(doc, area), area) : null;
+    if (sel) knowTightBounds(sel, area);
+    const f = new Floating(doc, layerId, sel?.retain() ?? null, box, doc.selection?.retain() ?? null);
+    f.pasted = true;
+    f.pre = pre;
+    const g = getGpu();
+    const { gl } = g;
+    const cols = Math.ceil(img.width / T);
+    const rows = Math.ceil(img.height / T);
+    const tiles = new Map<number, WebGLTexture>();
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, img.width);
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        const tex = takeTileTexture();
+        bindTarget(gl, tex, T, T);
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, c * T);
+        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, r * T);
+        const w = Math.min(T, img.width - c * T);
+        const h = Math.min(T, img.height - r * T);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, img.data);
+        tiles.set(r * cols + c, tex);
+      }
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+    f.addAprons(tiles, cols, rows, (c, r) => ({ x: at.x + c * T, y: at.y + r * T }));
+    for (const t of tiles.values()) giveTileTexture(t);
+    if (sel) putSelection(doc, sel);
+    return f;
+  }
+
+  /**
+   * Makes the floating tiles from a grid of plain ones (key = row × cols +
+   * column): each gets a one-pixel apron from its neighbours (only a pixel of
+   * each neighbour lands inside) and mipmaps, for drawing straight to the screen.
+   */
+  private addAprons(grid: Map<number, WebGLTexture>, cols: number, rows: number, origin: (c: number, r: number) => { x: number; y: number }) {
+    const g = getGpu();
+    const { gl } = g;
+    gl.useProgram(g.copy.program);
+    gl.bindVertexArray(g.quad);
+    gl.disable(gl.BLEND);
+    const u = g.copy.u;
+    gl.uniform1i(u.u_tex, 0);
+    gl.uniform1f(u.u_alpha, 1);
+    gl.uniform4f(u.u_uv, 0, 0, 1, 1);
+    gl.uniform2f(u.u_target, A, A);
+    gl.uniform1f(u.u_flip, 1);
+    gl.activeTexture(gl.TEXTURE0);
+    for (const key of grid.keys()) {
+      const tex = createTexture(gl, A, A, { mipmaps: true });
+      bindTarget(gl, tex, A, A);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      const c = key % cols;
+      const r = Math.floor(key / cols);
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const cc = c + dx;
+          const rr = r + dy;
+          if (cc < 0 || rr < 0 || cc >= cols || rr >= rows) continue;
+          const n = grid.get(rr * cols + cc);
+          if (!n) continue;
+          gl.bindTexture(gl.TEXTURE_2D, n);
+          gl.uniform4f(u.u_rect, 1 + dx * T, 1 + dy * T, T, T);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      this.src.set(this.src.size, { tex, ...origin(c, r) });
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    this.targets = targetsOf(this.doc, this.src, this.m);
+    this.setFilter();
   }
 
   private cut(layer: Layer, sel: Selection | null, copy: boolean) {
@@ -308,42 +402,8 @@ export class Floating implements FloatingView {
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.activeTexture(gl.TEXTURE0);
 
-    // Each tile with a one-pixel apron from its neighbours: only a pixel of each neighbour lands inside.
-    gl.useProgram(g.copy.program);
-    const u = g.copy.u;
-    gl.uniform1i(u.u_tex, 0);
-    gl.uniform1f(u.u_alpha, 1);
-    gl.uniform4f(u.u_uv, 0, 0, 1, 1);
-    gl.uniform2f(u.u_target, A, A);
-    gl.uniform1f(u.u_flip, 1);
-    for (const idx of masked.keys()) {
-      // Mipmapped, for drawing them straight to the screen when zoomed out.
-      const tex = createTexture(gl, A, A, { mipmaps: true });
-      bindTarget(gl, tex, A, A);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      const c = idx % doc.cols;
-      const r = Math.floor(idx / doc.cols);
-      for (let dy = -1; dy <= 1; dy++)
-        for (let dx = -1; dx <= 1; dx++) {
-          const cc = c + dx;
-          const rr = r + dy;
-          if (cc < 0 || rr < 0 || cc >= doc.cols || rr >= doc.rows) continue;
-          const n = masked.get(rr * doc.cols + cc);
-          if (!n) continue;
-          gl.bindTexture(gl.TEXTURE_2D, n);
-          gl.uniform4f(u.u_rect, 1 + dx * T, 1 + dy * T, T, T);
-          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        }
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      this.src.set(idx, tex);
-    }
-    gl.bindTexture(gl.TEXTURE_2D, null);
+    this.addAprons(masked, doc.cols, doc.rows, (c, r) => ({ x: c * T, y: r * T }));
     for (const t of masked.values()) if (!borrowed.has(t)) giveTileTexture(t);
-
-    this.targets = targetsOf(doc, this.src.keys(), this.m);
-    this.setFilter();
     if (copy) return;
     // The hole: the layer without what was lifted.
     const changes = new Map<number, Tile | null>();
@@ -377,7 +437,7 @@ export class Floating implements FloatingView {
     const f = isExact(this.m) ? gl.NEAREST : gl.LINEAR;
     if (f === this.filter) return;
     this.filter = f;
-    for (const tex of this.src.values()) {
+    for (const { tex } of this.src.values()) {
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
@@ -433,10 +493,9 @@ export class Floating implements FloatingView {
     gl.uniform1i(p.u.u_tex, 0);
     gl.uniform4f(p.u.u_uv, 1 / A, 1 / A, T / A, T / A);
     gl.activeTexture(gl.TEXTURE0);
-    for (const [s, tex] of this.src) {
-      const r = this.doc.tileRect(s);
+    for (const { tex, x, y } of this.src.values()) {
       gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.uniform2f(p.u.u_origin, r.x, r.y);
+      gl.uniform2f(p.u.u_origin, x, y);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     gl.bindTexture(gl.TEXTURE_2D, null);
@@ -450,7 +509,7 @@ export class Floating implements FloatingView {
     for (const idx of this.targets.keys()) this.doc.dirty.add(idx);
     this.dropCache();
     this.m = m;
-    this.targets = targetsOf(this.doc, this.src.keys(), m);
+    this.targets = targetsOf(this.doc, this.src, m);
     for (const idx of this.targets.keys()) this.doc.dirty.add(idx);
     this.setFilter();
     this.doc.selectionRev++;
@@ -489,10 +548,10 @@ export class Floating implements FloatingView {
     gl.uniform4f(p.u.u_uv, 1 / A, 1 / A, T / A, T / A);
     gl.uniform2f(p.u.u_offset, (idx % this.doc.cols) * T, Math.floor(idx / this.doc.cols) * T);
     gl.activeTexture(gl.TEXTURE0);
-    for (const s of list) {
-      const r = this.doc.tileRect(s);
-      gl.bindTexture(gl.TEXTURE_2D, this.src.get(s)!);
-      gl.uniform2f(p.u.u_origin, r.x, r.y);
+    for (const key of list) {
+      const s = this.src.get(key)!;
+      gl.bindTexture(gl.TEXTURE_2D, s.tex);
+      gl.uniform2f(p.u.u_origin, s.x, s.y);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     gl.bindTexture(gl.TEXTURE_2D, null);
@@ -507,11 +566,13 @@ export class Floating implements FloatingView {
     const unchanged = sameAffine(m, IDENTITY);
     const steps: Step[] = [];
     const layer = this.pixels ? doc.layer(this.layerId) : null;
-    if (this.pixels && (!layer || unchanged)) {
+    if (this.pixels && (!layer || (unchanged && !this.pasted))) {
       // Nowhere to put them, or they never moved: as it was.
       this.cancel();
       return;
     }
+    if (this.pre) steps.push(this.pre);
+    this.pre = null;
     if (layer) {
       if (this.hole) steps.push(this.hole);
       this.hole = null;
@@ -523,7 +584,7 @@ export class Floating implements FloatingView {
       }
       steps.push(tilesStep(doc, layer, changes, label, icon));
     }
-    const before = doc.selection;
+    const before = this.selBefore;
     const after = this.selection ? transformSelection(doc, this.selection, this.box, m) : null;
     if (before !== after) {
       before?.retain();
@@ -551,6 +612,12 @@ export class Floating implements FloatingView {
       this.hole.dispose(false);
       this.hole = null;
     }
+    if (this.pre) {
+      this.pre.undo();
+      this.pre.dispose(false);
+      this.pre = null;
+    }
+    putSelection(this.doc, this.selBefore);
     this.finish();
   }
 
@@ -558,9 +625,11 @@ export class Floating implements FloatingView {
     for (const idx of this.targets.keys()) this.doc.dirty.add(idx);
     this.dropCache();
     const { gl } = getGpu();
-    for (const t of this.src.values()) deleteTexture(gl, t);
+    for (const { tex } of this.src.values()) deleteTexture(gl, tex);
     this.src.clear();
     this.selection?.release();
+    this.selBefore?.release();
+    this.selBefore = null;
     if (this.doc.floating === this) this.doc.floating = null;
     this.doc.selectionRev++;
     this.doc.touch();
@@ -570,6 +639,8 @@ export class Floating implements FloatingView {
   dispose() {
     this.hole?.dispose(true);
     this.hole = null;
+    this.pre?.dispose(true);
+    this.pre = null;
     this.finish();
   }
 }
@@ -636,4 +707,57 @@ function overTile(back: WebGLTexture | null, top: WebGLTexture): WebGLTexture {
   gl.bindTexture(gl.TEXTURE_2D, null);
   gl.activeTexture(gl.TEXTURE0);
   return tex;
+}
+
+/**
+ * Straight RGBA of `rect` from `layer`, or from the finished image when it is
+ * null, with what isn't selected transparent and the selection's soft edges
+ * in the alpha: what Copy puts on the clipboard.
+ */
+export function readRegion(doc: Doc, layer: Layer | null, rect: Rect, sel: Selection | null): Uint8ClampedArray {
+  if (!layer) flush(doc);
+  const g = getGpu();
+  const { gl } = g;
+  const lift = progs().lift;
+  const out = new Uint8ClampedArray(rect.w * rect.h * 4);
+  const buf = new Uint8Array(T * T * 4);
+  const temp = takeTileTexture();
+  for (const idx of doc.tilesIn(rect.x, rect.y, rect.x + rect.w, rect.y + rect.h)) {
+    const src = layer ? layer.tiles[idx]?.tex() : doc.comp[idx];
+    const mask = sel ? sel.tiles[idx] : FULL;
+    if (!src || !mask) continue;
+    const r = doc.tileRect(idx);
+    let from = src;
+    if (mask !== FULL) {
+      gl.useProgram(lift.program);
+      gl.bindVertexArray(g.quad);
+      gl.disable(gl.BLEND);
+      bindTarget(gl, temp, T, T);
+      gl.uniform1i(lift.u.u_src, 0);
+      gl.uniform1i(lift.u.u_mask, 1);
+      gl.uniform2f(lift.u.u_canvas, doc.width, doc.height);
+      gl.uniform2f(lift.u.u_origin, r.x, r.y);
+      gl.uniform1i(lift.u.u_kind, 2);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, mask);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, src);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.activeTexture(gl.TEXTURE0);
+      from = temp;
+    }
+    const part = intersectRect(r, rect);
+    if (part.w <= 0 || part.h <= 0) continue;
+    bindTarget(gl, from, T, T);
+    gl.readPixels(part.x - r.x, part.y - r.y, part.w, part.h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    for (let row = 0; row < part.h; row++) {
+      const s = row * part.w * 4;
+      out.set(buf.subarray(s, s + part.w * 4), ((part.y - rect.y + row) * rect.w + (part.x - rect.x)) * 4);
+    }
+  }
+  giveTileTexture(temp);
+  unpremultiply(out);
+  return out;
 }

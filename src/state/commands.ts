@@ -12,6 +12,7 @@ import { openDialog } from "./dialogs";
 import { closeAll, closeDoc, imageCommands, layerCommands, openFiles, quickExport, redo, selectDoc, settle, undo } from "./editor";
 import { actualSize, fit, zoomStep } from "./viewport";
 import { selectCommands as sel } from "./select";
+import { clipboardCommands as clip } from "./clipboard";
 import { swapColors } from "../components/ColorPicker";
 
 export interface Command {
@@ -67,7 +68,7 @@ export async function quit() {
 }
 
 /** Commands that leave the document alone, so pixels being moved stay afloat. */
-const KEEPS_FLOATING = /^(view|help|color|brush)\.|^(edit\.undo|edit\.redo|edit\.settings|file\.new|file\.open)$/;
+const KEEPS_FLOATING = /^(view|help|color|brush)\.|^(edit\.undo|edit\.redo|edit\.settings|edit\.pasteImage|file\.new|file\.open)$/;
 
 export function buildCommands(): Command[] {
   // Anything else puts down what the move tools are moving first.
@@ -88,6 +89,12 @@ function commandList(): Command[] {
     // Edit
     { id: "edit.undo", label: t("Undo"), icon: "undo-2", keys: ["Ctrl+Z"], enabled: canUndo, run: undo },
     { id: "edit.redo", label: t("Redo"), icon: "redo-2", keys: ["Ctrl+Y"], enabled: canRedo, run: redo },
+    { id: "edit.cut", label: t("Cut"), icon: "scissors", keys: ["Ctrl+X", "Shift+Delete"], enabled: hasDoc, run: () => void clip.cut() },
+    { id: "edit.copy", label: t("Copy"), icon: "clipboard-copy", keys: ["Ctrl+C", "Ctrl+Insert"], enabled: hasDoc, run: () => void clip.copy() },
+    { id: "edit.copyMerged", label: t("Copy merged"), icon: "layers", keys: ["Ctrl+Shift+C"], enabled: hasDoc, run: () => void clip.copy(true) },
+    { id: "edit.paste", label: t("Paste"), icon: "clipboard-paste", keys: ["Ctrl+V", "Shift+Insert"], run: () => void clip.paste("here") },
+    { id: "edit.pasteLayer", label: t("Paste into new layer"), icon: "layers-plus", keys: ["Ctrl+Shift+V"], enabled: hasDoc, run: () => void clip.paste("layer") },
+    { id: "edit.pasteImage", label: t("Paste into new image"), icon: "file-plus", keys: ["Ctrl+Alt+V"], run: () => void clip.paste("image") },
     { id: "edit.erase", label: t("Erase selection"), icon: "eraser", keys: ["Delete"], enabled: hasDoc, run: sel.erase },
     { id: "edit.fill", label: t("Fill selection"), icon: "paint-bucket", keys: ["Backspace"], enabled: hasDoc, run: () => sel.fill("primary") },
     { id: "edit.fillSecondary", label: t("Fill selection with the secondary colour"), keys: ["Shift+Backspace"], enabled: hasDoc, run: () => sel.fill("secondary") },
@@ -199,7 +206,7 @@ function commandList(): Command[] {
 /** The menu bar: each menu lists command ids, "-" is a separator. */
 export const MENUS: { id: string; label: string; items: string[] }[] = [
   { id: "file", label: "File", items: ["file.new", "file.open", "-", "file.export", "file.exportAs", "-", "file.close", "file.quit"] },
-  { id: "edit", label: "Edit", items: ["edit.undo", "edit.redo", "-", "edit.erase", "edit.fill", "-", "color.swap", "-", "edit.settings"] },
+  { id: "edit", label: "Edit", items: ["edit.undo", "edit.redo", "-", "edit.cut", "edit.copy", "edit.copyMerged", "edit.paste", "edit.pasteLayer", "edit.pasteImage", "-", "edit.erase", "edit.fill", "-", "color.swap", "-", "edit.settings"] },
   {
     id: "select",
     label: "Select",

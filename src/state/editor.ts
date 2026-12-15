@@ -24,6 +24,8 @@ export function changed() {
 }
 
 export function addDoc(doc: Doc) {
+  // Leaving a document puts down what was being moved in it.
+  settle();
   app.docs.push(doc);
   app.activeDocId = doc.id;
   changed();
@@ -35,6 +37,7 @@ export function addDoc(doc: Doc) {
 }
 
 export function selectDoc(id: number) {
+  if (id !== app.activeDocId) settle();
   app.activeDocId = id;
   changed();
 }
@@ -155,7 +158,7 @@ export function settle(doc: Doc | null = activeDoc(), cancel = false) {
   const f = doc?.floating;
   if (!doc || !(f instanceof Floating)) return;
   if (cancel) f.cancel();
-  else f.put(f.pixels ? t("Move selected pixels") : t("Move selection"), f.pixels ? "move" : "square-dashed-mouse-pointer");
+  else f.put(f.label ?? (f.pixels ? t("Move selected pixels") : t("Move selection")), f.label ? "clipboard-paste" : f.pixels ? "move" : "square-dashed-mouse-pointer");
   afterEdit();
   changed();
 }

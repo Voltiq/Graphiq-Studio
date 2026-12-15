@@ -255,6 +255,11 @@ export function commit(doc: Doc, step: Step) {
 }
 
 export function addLayer(doc: Doc, layer: Layer, index = doc.layers.indexOf(doc.active!) + 1, label = "New layer") {
+  commit(doc, addLayerStep(doc, layer, index, label));
+}
+
+/** Adds a layer now and returns the step that does it, for a caller that puts it in the history with others. */
+export function addLayerStep(doc: Doc, layer: Layer, index = doc.layers.indexOf(doc.active!) + 1, label = "New layer"): Step {
   const prevActive = doc.activeId;
   const apply = () => {
     doc.layers.splice(index, 0, layer);
@@ -262,7 +267,7 @@ export function addLayer(doc: Doc, layer: Layer, index = doc.layers.indexOf(doc.
     doc.markLayerDirty(layer);
   };
   apply();
-  commit(doc, {
+  return {
     label,
     icon: "layers-plus",
     undo: () => {
@@ -272,7 +277,7 @@ export function addLayer(doc: Doc, layer: Layer, index = doc.layers.indexOf(doc.
     },
     redo: apply,
     dispose: (applied) => !applied && releaseLayer(layer),
-  });
+  };
 }
 
 function removeStep(doc: Doc, layer: Layer, label: string): Step {

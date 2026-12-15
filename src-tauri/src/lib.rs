@@ -4,6 +4,7 @@
 //! bytes both ways, never JSON-encoded pixels) and hands over the files the app
 //! was started with.
 
+mod clipboard;
 mod files;
 
 use tauri::{Emitter, Manager};
@@ -51,6 +52,8 @@ pub fn run() {
             files::read_file,
             files::write_file,
             files::file_stat,
+            clipboard::clipboard_write_image,
+            clipboard::clipboard_read_image,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Graphiq Studio");
