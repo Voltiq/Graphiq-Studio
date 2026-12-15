@@ -43,6 +43,8 @@ export interface Stroke {
   color: [number, number, number, number];
   opacity: number;
   tiles: Map<number, WebGLTexture>;
+  /** Quick mask: the stroke paints the selection, not a layer (1 adds, 2 takes away). */
+  mask?: boolean;
 }
 
 let nextLayerId = 1;

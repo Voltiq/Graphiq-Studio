@@ -10,8 +10,9 @@
  */
 
 import type { Doc, Stroke } from "./document";
-import { tilesStep, commit } from "./document";
+import { tilesStep, commit, selectionStep } from "./document";
 import { bakeStroke, drawDabs, releaseStroke } from "./renderer";
+import { bakeMaskStroke } from "./selection";
 
 export interface DabSettings {
   size: number;
@@ -117,8 +118,10 @@ export class StrokeSession {
     color: [number, number, number, number],
     opacity: number,
     private settings: DabSettings,
+    /** Quick mask: paint the selection instead of the layer. */
+    mask = false,
   ) {
-    this.stroke = { layerId, mode, color, opacity, tiles: new Map() };
+    this.stroke = { layerId: mask ? -1 : layerId, mode, color, opacity, tiles: new Map(), mask };
     doc.stroke = this.stroke;
     this.path = new DabPath(settings);
   }
@@ -133,6 +136,13 @@ export class StrokeSession {
   end(label: string, icon: string) {
     const dabs = this.path.finish(this.lastPoint.x, this.lastPoint.y, this.lastPoint.p);
     if (dabs.length) drawDabs(this.doc, this.stroke, new Float32Array(dabs), this.settings.hardness, this.settings.aliased);
+    if (this.stroke.mask) {
+      const next = this.stroke.tiles.size ? bakeMaskStroke(this.doc, this.doc.selection, this.stroke) : this.doc.selection;
+      releaseStroke(this.stroke);
+      this.doc.stroke = null;
+      selectionStep(this.doc, next, label, icon);
+      return;
+    }
     const layer = this.doc.layer(this.stroke.layerId);
     const changes = bakeStroke(this.doc, this.stroke);
     for (const idx of this.stroke.tiles.keys()) this.doc.dirty.add(idx);

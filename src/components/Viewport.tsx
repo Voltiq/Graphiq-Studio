@@ -336,14 +336,17 @@ export function Viewport({ doc }: { doc: Doc }) {
     const s = paintSettings(tool);
     const layer = d.active;
     if (!s || !layer) return;
-    if (!layer.visible) {
+    if (!layer.visible && !app.quickMask) {
       toast({ kind: "warning", title: t("The layer is hidden"), description: t("Show it to paint on it.") });
       return;
     }
     capture();
     const erase = tool === "eraser";
     const c = secondary ? app.secondary : app.primary;
-    const session = new StrokeSession(d, layer.id, erase ? 2 : 1, color(c), erase ? s.opacity : s.opacity, {
+    // Quick mask: painting selects, erasing (or the right button) deselects.
+    const mask = app.quickMask;
+    const mode = erase || (mask && secondary) ? 2 : 1;
+    const session = new StrokeSession(d, layer.id, mode, color(c), s.opacity, {
       size: s.size,
       hardness: s.hardness,
       flow: s.flow,
@@ -352,9 +355,9 @@ export function Viewport({ doc }: { doc: Doc }) {
       pressureSize: s.pressureSize,
       pressureFlow: s.pressureFlow,
       aliased: tool === "pencil",
-    });
-    const label = tool === "eraser" ? t("Eraser") : tool === "pencil" ? t("Pencil") : t("Paintbrush");
-    const icon = tool === "eraser" ? "eraser" : tool === "pencil" ? "pencil" : "brush";
+    }, mask);
+    const label = mask ? t("Quick mask") : tool === "eraser" ? t("Eraser") : tool === "pencil" ? t("Pencil") : t("Paintbrush");
+    const icon = mask ? "square-dashed" : tool === "eraser" ? "eraser" : tool === "pencil" ? "pencil" : "brush";
     drag.current = { kind: "paint", session, label, icon };
     session.add(ix, iy, pressureOf(e.nativeEvent));
   }

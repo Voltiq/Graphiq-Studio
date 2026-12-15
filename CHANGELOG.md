@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.1 — 2026-12-15
+
+Refining selections, colour range and quick mask.
+
+### Added
+- **Feather** (`Ctrl+Alt+D`, `Shift+F6`), **smooth**, **expand**, **contract** and **border** in the Select
+  menu, previewed on the canvas while you change the radius. They run on the GPU: expand and contract use a
+  distance pass whose cost grows with the logarithm of the radius, so 400 px is about as quick as 4 px.
+  Nothing shrinks or fades from the canvas edge.
+- **Colour range**: selects every pixel close to a colour, softly by its fuzziness, from the whole image or
+  the layer. The colour starts as the primary colour; click the picture to pick another. Adds to, takes
+  from or intersects with the selection there is.
+- **Quick mask** (`Q`): the selection shows as a red tint over the picture, and every brush paints it. Paint
+  to select, erase or paint with the right button to deselect; soft brushes make soft selections. `Q` again
+  shows the marching ants.
+- Dialogs that preview on the canvas sit at the side without dimming the picture.
+
 ## 0.2.0 — 2026-12-15
 
 Selections: the first part of v0.2.

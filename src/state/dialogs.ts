@@ -11,7 +11,9 @@ export type Dialog =
   | { kind: "layer-props"; docId: number; layerId: number }
   | { kind: "settings"; section?: "general" | "updates" }
   | { kind: "shortcuts" }
-  | { kind: "about" };
+  | { kind: "about" }
+  | { kind: "refine"; docId: number; op: import("../engine/refine").RefineOp }
+  | { kind: "color-range"; docId: number };
 
 export interface Question {
   title: string;

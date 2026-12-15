@@ -1,3 +1,5 @@
+import { RefineDialog } from "./components/RefineDialog";
+import { ColorRangeDialog } from "./components/ColorRangeDialog";
 import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { ImageDown } from "lucide-react";
@@ -315,6 +317,12 @@ function DialogHost() {
         break;
       case "about":
         body = <AboutDialog />;
+        break;
+      case "color-range":
+        body = doc ? <ColorRangeDialog doc={doc} /> : null;
+        break;
+      case "refine":
+        body = doc?.selection ? <RefineDialog doc={doc} op={dialog.op} /> : null;
         break;
     }
   }

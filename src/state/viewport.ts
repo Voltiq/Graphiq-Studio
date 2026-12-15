@@ -87,3 +87,14 @@ export function zoomTo(doc: Doc, zoom: number) {
   const v = targetView(doc);
   if (v) setView(doc, zoomAbout(v, zoom, viewport.width / 2, viewport.height / 2), true);
 }
+
+/** The image pixel under a point on the page, if the active canvas is there. */
+export function imageAt(doc: Doc, clientX: number, clientY: number): [number, number] | null {
+  const el = document.querySelector(".viewport");
+  if (!el || !doc.view) return null;
+  const r = el.getBoundingClientRect();
+  if (clientX < r.left || clientY < r.top || clientX >= r.right || clientY >= r.bottom) return null;
+  const sx = (clientX - r.left) * viewport.dpr;
+  const sy = (clientY - r.top) * viewport.dpr;
+  return [(sx - doc.view.x) / doc.view.zoom, (sy - doc.view.y) / doc.view.zoom];
+}

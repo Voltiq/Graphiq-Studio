@@ -47,6 +47,11 @@ export function OptionBar() {
         </span>
         {t(tool.label)}
       </div>
+      {a.quickMask && (
+        <Button spacing="compact" appearance="primary" shortcut="Q" tooltip={t("Paint to select, erase or right-click to deselect. Q leaves quick mask.")} onClick={() => ((app.quickMask = false), bump())}>
+          {t("Quick mask")}
+        </Button>
+      )}
       <span className="vsep" aria-hidden="true" />
 
       {s && (

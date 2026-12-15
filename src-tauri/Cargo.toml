@@ -1,6 +1,6 @@
 [package]
 name = "graphiq-studio"
-version = "0.2.0"
+version = "0.2.1"
 description = "Graphiq Studio: a professional photo editor for Windows"
 license = "MIT"
 repository = "https://github.com/Voltiq/Graphiq-Studio"

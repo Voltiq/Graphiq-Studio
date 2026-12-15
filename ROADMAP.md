@@ -97,8 +97,8 @@ test build driven with real input over the WebView debug port):
 - [x] Modes: replace, add (`Ctrl`), subtract (`Alt`), intersect, invert (xor); `Shift` square / circle
 - [x] Marching ants on the GPU; selection as an 8-bit mask, so soft edges are real
 - [x] Select all (`Ctrl+A`), deselect (`Ctrl+D`), invert (`Ctrl+I`), reselect
-- [ ] Feather, expand, contract, border, smooth; select colour range (fuzziness, live preview)
-- [ ] Quick mask (`Q`): paint a selection with any brush
+- [x] Feather, expand, contract, border, smooth; select colour range (fuzziness, live preview)
+- [x] Quick mask (`Q`): paint a selection with any brush
 - [ ] Painting, fills, erasing and adjustments stay inside the selection (painting, fills and erasing: done)
 - [ ] Move pixels (`M`) and move selection (`M` again): drag, nudge with arrows (1 px / `Ctrl` 10 px),
       scale with handles (`Shift` keep ratio, `Alt` from centre), rotate (`Shift` 15°)

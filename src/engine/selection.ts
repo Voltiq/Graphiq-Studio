@@ -83,14 +83,43 @@ void main() {
   o = vec4(v);
 }`;
 
-/** One tile of the mask drawn into the screen-sized mask; `u_kind` 1 draws it all selected. */
+/** A quick-mask stroke over a mask value: 1 adds, 2 takes away, as much as its coverage (capped by opacity). */
+const MASK_STROKE_GLSL = `
+uniform sampler2D u_stroke;
+uniform int u_strokeMode;
+uniform float u_strokeOpacity;
+float withStroke(float v, float coverage) {
+  if (u_strokeMode == 0) return v;
+  float a = clamp(coverage, 0.0, 1.0) * u_strokeOpacity;
+  return u_strokeMode == 1 ? v + (1.0 - v) * a : v * (1.0 - a);
+}
+`;
+
+/** One tile of the mask drawn into the screen-sized mask; `u_kind` 0 none, 1 all, 2 the texture; a quick-mask stroke on top. */
 const SCREEN_FS = `#version 300 es
 precision highp float;
 uniform sampler2D u_tex;
 uniform int u_kind;
 in vec2 v_uv;
 out vec4 o;
-void main() { o = vec4(u_kind == 1 ? 1.0 : texture(u_tex, v_uv).r); }`;
+${MASK_STROKE_GLSL}
+void main() {
+  float v = u_kind == 0 ? 0.0 : u_kind == 1 ? 1.0 : texture(u_tex, v_uv).r;
+  o = vec4(withStroke(v, u_strokeMode > 0 ? texture(u_stroke, v_uv).r : 0.0));
+}`;
+
+/** Bakes a quick-mask stroke into a mask tile. */
+const MASK_BAKE_FS = `#version 300 es
+precision highp float;
+uniform sampler2D u_tex;
+uniform int u_kind;
+out vec4 o;
+${MASK_STROKE_GLSL}
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  float v = u_kind == 0 ? 0.0 : u_kind == 1 ? 1.0 : texelFetch(u_tex, p, 0).r;
+  o = vec4(withStroke(v, texelFetch(u_stroke, p, 0).r));
+}`;
 
 /** Marching ants where the screen mask crosses one half: black and white dashes that move with `u_phase`. */
 const ANTS_FS = `#version 300 es
@@ -125,7 +154,7 @@ void main() {
   o = u_color * (1.0 - s);
 }`;
 
-let programs: { combine: Program; screen: Program; ants: Program; tint: Program } | null = null;
+let programs: { combine: Program; screen: Program; ants: Program; tint: Program; bake: Program } | null = null;
 
 function progs() {
   if (!programs) {
@@ -135,6 +164,7 @@ function progs() {
       screen: createProgram(gl, QUAD_VS, SCREEN_FS),
       ants: createProgram(gl, QUAD_VS, ANTS_FS),
       tint: createProgram(gl, QUAD_VS, TINT_FS),
+      bake: createProgram(gl, QUAD_VS, MASK_BAKE_FS),
     };
   }
   return programs;
@@ -624,7 +654,7 @@ let screen: { tex: WebGLTexture; w: number; h: number; key: string } | null = nu
  * Draws the selection's outline (and, for quick mask, the tint) over the view.
  * `phase` moves the ants. Called by drawView after the image.
  */
-export function drawSelection(doc: Doc, sel: Selection, width: number, height: number, dpr: number, phase: number, quickMask: boolean) {
+export function drawSelection(doc: Doc, sel: Selection | null, width: number, height: number, dpr: number, phase: number, quickMask: boolean) {
   const g = getGpu();
   const { gl } = g;
   const v = doc.view;
@@ -638,7 +668,10 @@ export function drawSelection(doc: Doc, sel: Selection, width: number, height: n
     gl.bindTexture(gl.TEXTURE_2D, screen.tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   }
-  if (screen.key !== key || screenFor !== sel) {
+  // A quick-mask stroke in progress changes the mask every frame.
+  const live = quickMask && doc.stroke?.mask ? doc.stroke : null;
+  if (screen.key !== key || screenFor !== sel || live || screenLive) {
+    screenLive = !!live;
     screen.key = key;
     screenFor = sel;
     bindTarget(gl, screen.tex, width, height);
@@ -648,27 +681,43 @@ export function drawSelection(doc: Doc, sel: Selection, width: number, height: n
     gl.bindVertexArray(g.quad);
     gl.disable(gl.BLEND);
     gl.uniform1i(p.screen.u.u_tex, 0);
+    gl.uniform1i(p.screen.u.u_stroke, 1);
+    gl.uniform1i(p.screen.u.u_strokeMode, 0);
     gl.activeTexture(gl.TEXTURE0);
     // Nothing bound to sample from while drawing into the screen mask (it may still be bound from the last frame).
     gl.bindTexture(gl.TEXTURE_2D, null);
     const filter = v.zoom >= 1 ? gl.NEAREST : gl.LINEAR;
     const ox = Math.round(v.x);
     const oy = Math.round(v.y);
-    const b = sel.bounds;
-    for (const idx of doc.tilesIn(b.x, b.y, b.x + b.w, b.y + b.h)) {
-      const t = sel.tiles[idx];
-      if (!t) continue;
+    const todo = new Set<number>();
+    if (sel) {
+      const b = sel.bounds;
+      for (const idx of doc.tilesIn(b.x, b.y, b.x + b.w, b.y + b.h)) if (sel.tiles[idx]) todo.add(idx);
+    }
+    if (live) {
+      gl.uniform1i(p.screen.u.u_strokeMode, live.mode);
+      gl.uniform1f(p.screen.u.u_strokeOpacity, live.opacity);
+      for (const idx of live.tiles.keys()) todo.add(idx);
+    }
+    for (const idx of todo) {
+      const t = sel ? sel.tiles[idx] : null;
       const r = doc.tileRect(idx);
-      gl.uniform1i(p.screen.u.u_kind, t === FULL ? 1 : 2);
-      gl.bindTexture(gl.TEXTURE_2D, t === FULL ? null : t);
-      if (t !== FULL) {
+      if (live) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, live.tiles.get(idx) ?? null);
+        gl.uniform1i(p.screen.u.u_strokeMode, live.tiles.has(idx) ? live.mode : 0);
+        gl.activeTexture(gl.TEXTURE0);
+      }
+      gl.uniform1i(p.screen.u.u_kind, kindOf(t));
+      gl.bindTexture(gl.TEXTURE_2D, t && t !== FULL ? t : null);
+      if (t && t !== FULL) {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
       }
       // Same orientation as the screen (y down), flipped like the view.
       quad(p.screen.u, [ox + r.x * v.zoom, oy + r.y * v.zoom, r.w * v.zoom, r.h * v.zoom], [0, 0, r.w / T, r.h / T], [width, height], -1);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      if (t !== FULL) {
+      if (t && t !== FULL) {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
       }
@@ -685,7 +734,8 @@ export function drawSelection(doc: Doc, sel: Selection, width: number, height: n
     gl.useProgram(p.tint.program);
     gl.uniform1i(p.tint.u.u_mask, 0);
     gl.uniform4f(p.tint.u.u_color, 0.5, 0.06, 0.06, 0.5);
-    quad(p.tint.u, [0, 0, width, height], [0, 0, 1, 1], [width, height]);
+    // Over the picture only, not the space around it.
+    quad(p.tint.u, [Math.round(v.x), Math.round(v.y), doc.width * v.zoom, doc.height * v.zoom], [0, 0, 1, 1], [width, height], -1);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.disable(gl.BLEND);
     return;
@@ -700,3 +750,51 @@ export function drawSelection(doc: Doc, sel: Selection, width: number, height: n
 }
 
 let screenFor: Selection | null = null;
+let screenLive = false;
+
+/**
+ * The selection with a quick-mask stroke baked in: tiles the stroke touched
+ * are redrawn, the others are copied. Null when nothing is left selected.
+ */
+export function bakeMaskStroke(doc: Doc, sel: Selection | null, stroke: { mode: 1 | 2; opacity: number; tiles: Map<number, WebGLTexture> }): Selection | null {
+  const g = getGpu();
+  const { gl } = g;
+  const p = progs();
+  const out: MaskTile[] = new Array(doc.tileCount).fill(null);
+  let bounds: Rect | null = sel ? sel.bounds : null;
+  for (let idx = 0; idx < doc.tileCount; idx++) {
+    const t = sel ? sel.tiles[idx] : null;
+    const cov = stroke.tiles.get(idx);
+    if (!cov) {
+      out[idx] = t && t !== FULL ? copyMask(t) : t;
+      continue;
+    }
+    if (stroke.mode === 2 && !t) continue;
+    gl.useProgram(p.bake.program);
+    gl.bindVertexArray(g.quad);
+    gl.disable(gl.BLEND);
+    quad(p.bake.u, [0, 0, T, T], [0, 0, 1, 1], [T, T]);
+    gl.uniform1i(p.bake.u.u_tex, 0);
+    gl.uniform1i(p.bake.u.u_stroke, 1);
+    gl.uniform1i(p.bake.u.u_kind, kindOf(t));
+    gl.uniform1i(p.bake.u.u_strokeMode, stroke.mode);
+    gl.uniform1f(p.bake.u.u_strokeOpacity, stroke.opacity);
+    const tex = takeMaskTexture();
+    bindTarget(gl, tex, T, T);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, t && t !== FULL ? t : null);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, cov);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
+    out[idx] = tex;
+    const r = doc.tileRect(idx);
+    if (stroke.mode === 1) bounds = bounds ? unionRect(bounds, r) : { ...r };
+  }
+  if (!out.some((t) => t) || !bounds) {
+    for (const t of out) if (t && t !== FULL) giveMaskTexture(t);
+    return null;
+  }
+  return new Selection(out, clipRect(doc, bounds));
+}

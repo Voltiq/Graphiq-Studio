@@ -24,6 +24,8 @@ export function Modal({
   initialFocus,
   dismissible = true,
   onSubmit,
+  preview = false,
+  onOutsidePointer,
 }: {
   title: ReactNode;
   size?: "small" | "medium" | "large";
@@ -37,6 +39,10 @@ export function Modal({
   dismissible?: boolean;
   /** Enter in a field confirms the dialog (after the field has taken its value), as OK does. */
   onSubmit?: () => void;
+  /** The dialog previews its change on the canvas: no dimming, and it sits at the side out of the way. */
+  preview?: boolean;
+  /** A press outside the dialog (on the canvas, say), for dialogs that pick from the picture. */
+  onOutsidePointer?: (e: React.PointerEvent) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -88,7 +94,14 @@ export function Modal({
 
   // On the page itself, so a dialog opened from inside another isn't clipped by it.
   return createPortal(
-    <div className="blanket" onPointerDown={(e) => dismissible && e.target === e.currentTarget && onClose()}>
+    <div
+      className={cx("blanket", preview && "is-preview", onOutsidePointer && "is-picking")}
+      onPointerDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (onOutsidePointer) onOutsidePointer(e);
+        else if (dismissible && !preview) onClose();
+      }}
+    >
       <div ref={ref} className={cx("modal", `modal-${size}`, className)} role={role} aria-modal="true" aria-label={typeof title === "string" ? title : undefined}>
         <div className="modal-header">
           <h2 className="modal-title">{title}</h2>

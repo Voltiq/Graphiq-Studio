@@ -247,7 +247,7 @@ export function drawView(doc: Doc, o: DrawOptions) {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
   gl.disable(gl.BLEND);
-  if (doc.selection) drawSelection(doc, doc.selection, o.width, o.height, o.dpr, o.antsPhase ?? 0, !!o.quickMask);
+  if (doc.selection || o.quickMask) drawSelection(doc, doc.selection, o.width, o.height, o.dpr, o.antsPhase ?? 0, !!o.quickMask);
 }
 
 // ----- Brush -----
@@ -293,8 +293,8 @@ export function drawDabs(doc: Doc, stroke: Stroke, dabs: Float32Array, hardness:
   gl.bindBuffer(gl.ARRAY_BUFFER, g.dabBuffer);
   const sel = doc.selection;
   for (const [idx, list] of perTile) {
-    // Nothing selected in this tile: the stroke can't change it.
-    if (sel && !sel.tiles[idx]) continue;
+    // Nothing selected in this tile: the stroke can't change it (unless it is painting the selection itself).
+    if (sel && !sel.tiles[idx] && !stroke.mask) continue;
     let tex = stroke.tiles.get(idx);
     if (!tex) {
       tex = takeMaskTexture();

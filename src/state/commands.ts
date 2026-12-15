@@ -89,6 +89,28 @@ export function buildCommands(): Command[] {
     { id: "select.all", label: t("Select all"), icon: "square-dashed", keys: ["Ctrl+A"], enabled: hasDoc, run: sel.all },
     { id: "select.none", label: t("Deselect"), icon: "square-x", keys: ["Ctrl+D", "Enter"], enabled: hasSelection, run: sel.none },
     { id: "select.invert", label: t("Invert selection"), keys: ["Ctrl+I"], enabled: hasDoc, run: sel.invert },
+    ...(["feather", "smooth", "expand", "contract", "border"] as const).map((op) => ({
+      id: `select.${op}`,
+      label: t(`${op[0].toUpperCase()}${op.slice(1)}…`),
+      keys: op === "feather" ? ["Ctrl+Alt+D", "Shift+F6"] : undefined,
+      enabled: hasSelection,
+      run: () => openDialog({ kind: "refine", docId: doc().id, op }),
+    })),
+    { id: "select.colorRange", label: t("Colour range…"), icon: "pipette", enabled: hasDoc, run: () => openDialog({ kind: "color-range", docId: doc().id }) },
+    {
+      id: "select.quickMask",
+      label: t("Quick mask"),
+      icon: "square-dashed",
+      keys: ["Q"],
+      enabled: hasDoc,
+      checked: () => app.quickMask,
+      run: () => {
+        app.quickMask = !app.quickMask;
+        // Painting is how a quick mask is made: switch to the brush if the tool can't paint.
+        if (app.quickMask && !paintSettings()) app.tool = "brush";
+        bump();
+      },
+    },
     { id: "select.reselect", label: t("Reselect"), keys: ["Ctrl+Shift+J"], enabled: sel.canReselect, run: sel.reselect },
 
     // View
@@ -170,7 +192,11 @@ export function buildCommands(): Command[] {
 export const MENUS: { id: string; label: string; items: string[] }[] = [
   { id: "file", label: "File", items: ["file.new", "file.open", "-", "file.export", "file.exportAs", "-", "file.close", "file.quit"] },
   { id: "edit", label: "Edit", items: ["edit.undo", "edit.redo", "-", "edit.erase", "edit.fill", "-", "color.swap", "-", "edit.settings"] },
-  { id: "select", label: "Select", items: ["select.all", "select.none", "select.invert", "select.reselect"] },
+  {
+    id: "select",
+    label: "Select",
+    items: ["select.all", "select.none", "select.invert", "select.reselect", "-", "select.quickMask", "select.colorRange", "-", "select.feather", "select.smooth", "select.expand", "select.contract", "select.border"],
+  },
   { id: "view", label: "View", items: ["view.zoomIn", "view.zoomOut", "view.fit", "view.actual", "view.zoomSelection", "-", "view.nextTab", "view.prevTab"] },
   { id: "image", label: "Image", items: ["image.crop", "-", "image.rotateCw", "image.rotateCcw", "image.rotate180", "-", "image.flipH", "image.flipV", "-", "image.flatten"] },
   {
