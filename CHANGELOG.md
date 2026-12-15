@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.2 — 2026-12-15
+
+Moving and transforming.
+
+### Added
+- **Move selected pixels** (`M`) and **Move selection** (`M` again). Drag inside the box to move, a handle
+  to scale (`Shift` keeps the ratio, `Alt` scales about the centre), outside the box or with the right
+  button to rotate (`Shift`: 15° steps). Arrows nudge a pixel, `Ctrl`+arrows ten. `Ctrl`+drag moves a copy.
+  `Enter` or **Apply** puts it down as one history step, `Esc` or **Cancel** (or `Ctrl+Z`) puts it back;
+  any other tool or command applies it first.
+- The pixels are sampled from where they were lifted however often you move them, so nothing gets softer.
+  Whole-pixel moves, flips and quarter turns stay exact; other turns and sizes are smooth, and shrinking reads
+  mipmaps.
+- On an 8000 × 6000 image with all of it moving, dragging keeps up with the display (one frame per refresh).
+  When the moved layer is the top one at full opacity, the pixels are drawn straight to the screen; with
+  layers above, the tiles are rebuilt a few at a time, so dragging stays smooth.
+
+### Changed
+- Finding a selection's bounds reads only its outer tiles and remembers the answer.
+
 ## 0.2.1 — 2026-12-15
 
 Refining selections, colour range and quick mask.

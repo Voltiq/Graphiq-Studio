@@ -7,6 +7,7 @@
 
 import { addLayer, deleteLayer, duplicateLayer, moveLayer, newLayer, nextLayerName, replaceLayers, reshape, setLayerProps, type Doc, type Layer } from "../engine/document";
 import { forgetSelection } from "./select";
+import { Floating } from "../engine/floating";
 import { blankDoc, decode, docFromImage, encode, FORMAT_INFO, type ExportFormat } from "../engine/io";
 import { freeCompTexture, mergeTiles, transformTiles, type Affine } from "../engine/renderer";
 import { enforceBudget } from "../engine/tile";
@@ -145,17 +146,35 @@ function moveInHistory(doc: Doc, move: () => unknown) {
   changed();
 }
 
+/**
+ * Puts down what the move tools are moving, as a history step (or, with
+ * `cancel`, puts it back where it came from). Anything else that changes the
+ * document does this first.
+ */
+export function settle(doc: Doc | null = activeDoc(), cancel = false) {
+  const f = doc?.floating;
+  if (!doc || !(f instanceof Floating)) return;
+  if (cancel) f.cancel();
+  else f.put(f.pixels ? t("Move selected pixels") : t("Move selection"), f.pixels ? "move" : "square-dashed-mouse-pointer");
+  afterEdit();
+  changed();
+}
+
 export function undo() {
   const doc = activeDoc();
+  // Undo while moving takes the move back.
+  if (doc?.floating) return settle(doc, true);
   if (doc) moveInHistory(doc, () => doc.history.undo());
 }
 
 export function redo() {
   const doc = activeDoc();
+  settle(doc);
   if (doc) moveInHistory(doc, () => doc.history.redo());
 }
 
 export function goToHistory(doc: Doc, count: number) {
+  settle(doc, true);
   moveInHistory(doc, () => {
     doc.history.goTo(count);
     return true;
@@ -173,6 +192,7 @@ export function afterEdit() {
 
 function withDoc(fn: (doc: Doc, layer: Layer) => void) {
   const doc = activeDoc();
+  settle(doc);
   const layer = doc?.active;
   if (!doc || !layer) return;
   fn(doc, layer);

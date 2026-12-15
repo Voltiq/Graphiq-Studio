@@ -1,7 +1,7 @@
 /* Lucide icons by name, for commands and history steps that store a name rather than a component. */
 
 import {
-  ArrowDown, ArrowLeftRight, CircleDashed, Crop, Lasso, PaintBucket, SquareDashed, SquareX, WandSparkles, ArrowUp, ArrowUpDown, Brush, Copy, Download, Eraser, Eye, FilePlus, FlipHorizontal2, FlipVertical2, FolderOpen, Hand, Image,
+  ArrowDown, ArrowLeftRight, Move, SquareDashedMousePointer, CircleDashed, Crop, Lasso, PaintBucket, SquareDashed, SquareX, WandSparkles, ArrowUp, ArrowUpDown, Brush, Copy, Download, Eraser, Eye, FilePlus, FlipHorizontal2, FlipVertical2, FolderOpen, Hand, Image,
   Info, Keyboard, Layers, LayersPlus, LogOut, Maximize, Merge, Pencil, Pipette, Plus, RedoDot, Redo2, RefreshCw, RotateCcw, RotateCw, Save, Scan, Settings,
   SlidersHorizontal, Trash2, Undo2, X, ZoomIn, ZoomOut, type LucideIcon,
 } from "lucide-react";
@@ -12,6 +12,8 @@ const ICONS: Record<string, LucideIcon> = {
   "arrow-up": ArrowUp,
   "arrow-up-down": ArrowUpDown,
   brush: Brush,
+  move: Move,
+  "square-dashed-mouse-pointer": SquareDashedMousePointer,
   "circle-dashed": CircleDashed,
   crop: Crop,
   lasso: Lasso,

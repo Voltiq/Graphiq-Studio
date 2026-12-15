@@ -144,6 +144,8 @@ uniform float u_strokeOpacity;
 uniform float u_opacity;
 uniform int u_mode;
 uniform vec2 u_origin;
+uniform sampler2D u_float;
+uniform bool u_hasFloat;
 in vec2 v_uv;
 in vec2 v_px;
 out vec4 o;
@@ -153,6 +155,11 @@ void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   vec4 back = u_hasBackdrop ? texelFetch(u_backdrop, p, 0) : vec4(0.0);
   vec4 src = u_hasSrc ? texelFetch(u_src, p, 0) : vec4(0.0);
+  // Pixels being moved sit on top of their layer.
+  if (u_hasFloat) {
+    vec4 f = texelFetch(u_float, p, 0);
+    src = f + src * (1.0 - f.a);
+  }
   if (u_strokeMode > 0) src = applyStroke(src, texelFetch(u_stroke, p, 0).r * selAt(p), u_strokeMode, u_strokeColor, u_strokeOpacity);
   o = composite(back, src * u_opacity, u_mode, u_origin + v_px);
 }`;

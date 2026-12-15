@@ -1,0 +1,639 @@
+/*
+ * Moving and transforming. The move tools lift what's selected off the active
+ * layer (Move selected pixels) or take just the selection's outline (Move
+ * selection) and float it with a transform until it is put down.
+ *
+ * Lifted pixels are kept as tiles on the image grid, each with a one-pixel
+ * apron copied from its neighbours, so smooth (bilinear) sampling across tile
+ * edges has no seams. While floating, the layer shows the hole they left, and
+ * the compositor draws the transformed pixels over the layer one tile at a
+ * time, made when a tile is needed: dragging redraws only what is on screen,
+ * and every frame samples the original pixels, so moving many times loses
+ * nothing. Putting them down bakes them in as one history step with the hole
+ * and the moved selection.
+ */
+
+import { getGpu, giveMaskTexture, giveTileTexture, T, takeMaskTexture, takeTileTexture } from "./context";
+import { combine, commit, putSelection, tilesStep, type Doc, type FloatingView, type Layer } from "./document";
+import { bindTarget, createProgram, createTexture, deleteTexture, type Program } from "./gl";
+import type { Step } from "./history";
+import { clipRect, FULL, intersectRect, kindOf, knowTightBounds, Selection, tightBounds, type MaskTile, type Rect } from "./selection";
+import { Tile } from "./tile";
+import { applyAffine, IDENTITY, isExact, type Affine } from "./xform";
+
+export { applyAffine, compose, IDENTITY, invertAffine, isExact, type Affine } from "./xform";
+const sameAffine = (a: Affine, b: Affine) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+
+// ----- Programs -----
+
+/** One source tile drawn through `u_m` into a target tile. */
+const XF_VS = `#version 300 es
+in vec2 a_pos;
+uniform vec2 u_origin;   // the source tile's corner, in image pixels
+uniform float u_size;    // its size
+uniform mat3 u_m;        // image to image
+uniform vec2 u_offset;   // the target tile's corner
+uniform vec2 u_target;
+uniform vec4 u_uv;       // where the tile sits in its texture (offset, scale)
+uniform float u_flip;    // -1 for the screen (y down)
+out vec2 v_uv;
+void main() {
+  vec2 p = (u_m * vec3(u_origin + a_pos * u_size, 1.0)).xy - u_offset;
+  v_uv = u_uv.xy + a_pos * u_uv.zw;
+  vec2 clip = p / u_target * 2.0 - 1.0;
+  gl_Position = vec4(clip.x, clip.y * u_flip, 0.0, 1.0);
+}`;
+
+const XF_FS = `#version 300 es
+precision highp float;
+uniform sampler2D u_tex;
+in vec2 v_uv;
+out vec4 o;
+void main() { o = texture(u_tex, v_uv); }`;
+
+const XF_MASK_FS = `#version 300 es
+precision highp float;
+uniform sampler2D u_tex;
+uniform bool u_full;
+in vec2 v_uv;
+out vec4 o;
+void main() { o = vec4(u_full ? 1.0 : texture(u_tex, v_uv).r); }`;
+
+/** A layer tile times the selection, nothing past the canvas edge. */
+const LIFT_FS = `#version 300 es
+precision highp float;
+uniform sampler2D u_src;
+uniform sampler2D u_mask;
+uniform int u_kind;
+uniform vec2 u_origin;
+uniform vec2 u_canvas;
+out vec4 o;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec2 img = u_origin + gl_FragCoord.xy;
+  float m = u_kind == 1 ? 1.0 : texelFetch(u_mask, p, 0).r;
+  if (img.x > u_canvas.x || img.y > u_canvas.y) m = 0.0;
+  o = texelFetch(u_src, p, 0) * m;
+}`;
+
+/** Pixels over a layer tile (premultiplied "normal"), for putting them down. */
+const OVER_FS = `#version 300 es
+precision highp float;
+uniform sampler2D u_back;
+uniform bool u_hasBack;
+uniform sampler2D u_top;
+out vec4 o;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec4 b = u_hasBack ? texelFetch(u_back, p, 0) : vec4(0.0);
+  vec4 t = texelFetch(u_top, p, 0);
+  o = t + b * (1.0 - t.a);
+}`;
+
+const FULL_VS = `#version 300 es
+in vec2 a_pos;
+void main() { gl_Position = vec4(a_pos * 2.0 - 1.0, 0.0, 1.0); }`;
+
+let programs: { xf: Program; xfMask: Program; lift: Program; over: Program } | null = null;
+
+function progs() {
+  if (!programs) {
+    const { gl } = getGpu();
+    programs = {
+      xf: createProgram(gl, XF_VS, XF_FS),
+      xfMask: createProgram(gl, XF_VS, XF_MASK_FS),
+      lift: createProgram(gl, FULL_VS, LIFT_FS),
+      over: createProgram(gl, FULL_VS, OVER_FS),
+    };
+  }
+  return programs;
+}
+
+const A = T + 2;
+
+/** Which target tiles each source tile lands on through `m`, as target → sources. */
+function targetsOf(doc: Doc, sources: Iterable<number>, m: Affine): Map<number, number[]> {
+  const out = new Map<number, number[]>();
+  for (const idx of sources) {
+    const r = doc.tileRect(idx);
+    const pts = [applyAffine(m, r.x, r.y), applyAffine(m, r.x + T, r.y), applyAffine(m, r.x, r.y + T), applyAffine(m, r.x + T, r.y + T)];
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    // A pixel of slack: smooth sampling reaches half a pixel past the edge.
+    const c0 = Math.max(0, Math.floor((Math.min(...xs) - 1) / T));
+    const c1 = Math.min(doc.cols - 1, Math.floor((Math.max(...xs) + 1) / T));
+    const r0 = Math.max(0, Math.floor((Math.min(...ys) - 1) / T));
+    const r1 = Math.min(doc.rows - 1, Math.floor((Math.max(...ys) + 1) / T));
+    for (let rr = r0; rr <= r1; rr++)
+      for (let cc = c0; cc <= c1; cc++) {
+        const d = rr * doc.cols + cc;
+        let list = out.get(d);
+        if (!list) out.set(d, (list = []));
+        list.push(idx);
+      }
+  }
+  return out;
+}
+
+function uniformsFor(u: Record<string, WebGLUniformLocation>, m: Affine) {
+  const { gl } = getGpu();
+  gl.uniformMatrix3fv(u.u_m, false, [m[0], m[1], 0, m[2], m[3], 0, m[4], m[5], 1]);
+  gl.uniform2f(u.u_target, T, T);
+  gl.uniform1f(u.u_size, T);
+  gl.uniform1i(u.u_tex, 0);
+  gl.uniform1f(u.u_flip, 1);
+}
+
+/** The selection's mask moved through `m`. Null when none of it is left on the canvas. */
+export function transformSelection(doc: Doc, sel: Selection, box: Rect, m: Affine): Selection | null {
+  if (sameAffine(m, IDENTITY)) return sel;
+  const g = getGpu();
+  const { gl } = g;
+  const p = progs().xfMask;
+  const exact = isExact(m);
+  const sources: number[] = [];
+  sel.tiles.forEach((t, i) => t && sources.push(i));
+  const out: MaskTile[] = new Array(doc.tileCount).fill(null);
+  gl.useProgram(p.program);
+  gl.bindVertexArray(g.quad);
+  gl.disable(gl.BLEND);
+  uniformsFor(p.u, m);
+  gl.uniform4f(p.u.u_uv, 0, 0, 1, 1);
+  gl.activeTexture(gl.TEXTURE0);
+  const filter = exact ? gl.NEAREST : gl.LINEAR;
+  for (const [d, list] of targetsOf(doc, sources, m)) {
+    const tex = takeMaskTexture();
+    bindTarget(gl, tex, T, T);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.uniform2f(p.u.u_offset, (d % doc.cols) * T, Math.floor(d / doc.cols) * T);
+    for (const s of list) {
+      const t = sel.tiles[s];
+      const r = doc.tileRect(s);
+      gl.uniform1i(p.u.u_full, t === FULL ? 1 : 0);
+      gl.bindTexture(gl.TEXTURE_2D, t === FULL ? null : t);
+      if (t !== FULL) {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+      }
+      gl.uniform2f(p.u.u_origin, r.x, r.y);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      if (t !== FULL) {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      }
+    }
+    out[d] = tex;
+  }
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  const moved = boundsOf(box, m);
+  const inside = clipRect(doc, moved);
+  if (inside.w <= 0 || inside.h <= 0) {
+    for (const t of out) if (t && t !== FULL) giveMaskTexture(t);
+    return null;
+  }
+  const result = new Selection(out, inside);
+  // Its tight box, without reading it back: exact for whole-pixel moves, the box around the turned box otherwise.
+  const tight = isExact(m) ? exactBox(box, m) : inside;
+  knowTightBounds(result, intersectRect(tight, { x: 0, y: 0, w: doc.width, h: doc.height }));
+  return result;
+}
+
+/** Where a whole-pixel transform puts `r`. */
+function exactBox(r: Rect, m: Affine): Rect {
+  const a = applyAffine(m, r.x, r.y);
+  const b = applyAffine(m, r.x + r.w, r.y + r.h);
+  const x = Math.round(Math.min(a[0], b[0]));
+  const y = Math.round(Math.min(a[1], b[1]));
+  return { x, y, w: Math.round(Math.max(a[0], b[0])) - x, h: Math.round(Math.max(a[1], b[1])) - y };
+}
+
+/** The axis-aligned box around `r` moved through `m`, grown to whole pixels (plus one for smooth edges). */
+export function boundsOf(r: Rect, m: Affine): Rect {
+  const pts = [applyAffine(m, r.x, r.y), applyAffine(m, r.x + r.w, r.y), applyAffine(m, r.x, r.y + r.h), applyAffine(m, r.x + r.w, r.y + r.h)];
+  const x0 = Math.floor(Math.min(...pts.map((q) => q[0]))) - 1;
+  const y0 = Math.floor(Math.min(...pts.map((q) => q[1]))) - 1;
+  const x1 = Math.ceil(Math.max(...pts.map((q) => q[0]))) + 1;
+  const y1 = Math.ceil(Math.max(...pts.map((q) => q[1]))) + 1;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+// ----- Floating -----
+
+export class Floating implements FloatingView {
+  m: Affine = IDENTITY;
+  /** The lifted pixels, by tile, each (T+2)² with its apron; empty when only the selection moves. */
+  private src = new Map<number, WebGLTexture>();
+  private targets = new Map<number, number[]>();
+  private cache = new Map<number, WebGLTexture | null>();
+  private filter = 0;
+
+  private constructor(
+    private doc: Doc,
+    /** The layer the pixels came from; -1 when only the selection moves. */
+    readonly layerId: number,
+    /** The selection when lifted (retained), or null when the whole layer floats. */
+    readonly selection: Selection | null,
+    /** What the handles go around, in image pixels before the transform. */
+    readonly box: Rect,
+    /** The step that cut the pixels out of the layer: applied, but not in the history until they are put down. */
+    private hole: Step | null,
+  ) {
+    this.targets = targetsOf(doc, this.src.keys(), this.m);
+  }
+
+  get pixels() {
+    return this.layerId >= 0;
+  }
+
+  /**
+   * Lifts what's selected off the active layer (`pixels`) or just the selection.
+   * Null when there is nothing to move: no layer, or no selection for the outline.
+   */
+  static lift(doc: Doc, pixels: boolean, o: { copy?: boolean; box?: Rect } = {}): Floating | null {
+    const sel = doc.selection;
+    const layer = doc.active;
+    if (!pixels) {
+      if (!sel) return null;
+      const box = o.box ?? tightBounds(doc, sel);
+      if (!box) return null;
+      return new Floating(doc, -1, sel.retain(), box, null);
+    }
+    if (!layer) return null;
+    const box = o.box ?? (sel ? tightBounds(doc, sel) : { x: 0, y: 0, w: doc.width, h: doc.height });
+    if (!box) return null;
+    const f = new Floating(doc, layer.id, sel?.retain() ?? null, box, null);
+    f.cut(layer, sel, !!o.copy);
+    return f;
+  }
+
+  private cut(layer: Layer, sel: Selection | null, copy: boolean) {
+    const g = getGpu();
+    const { gl } = g;
+    const doc = this.doc;
+    const lift = progs().lift;
+    const masked = new Map<number, WebGLTexture>();
+    // Tiles wholly selected and inside the canvas are used as they are; only the others are masked into a copy.
+    const borrowed = new Set<WebGLTexture>();
+    gl.useProgram(lift.program);
+    gl.bindVertexArray(g.quad);
+    gl.disable(gl.BLEND);
+    gl.uniform1i(lift.u.u_src, 0);
+    gl.uniform1i(lift.u.u_mask, 1);
+    gl.uniform2f(lift.u.u_canvas, doc.width, doc.height);
+    for (let idx = 0; idx < doc.tileCount; idx++) {
+      const tile = layer.tiles[idx];
+      const m = sel ? sel.tiles[idx] : FULL;
+      if (!tile || !m) continue;
+      const r0 = doc.tileRect(idx);
+      if (m === FULL && r0.w === T && r0.h === T) {
+        const own = tile.tex();
+        borrowed.add(own);
+        masked.set(idx, own);
+        continue;
+      }
+      const tex = takeTileTexture();
+      bindTarget(gl, tex, T, T);
+      const r = doc.tileRect(idx);
+      gl.uniform2f(lift.u.u_origin, r.x, r.y);
+      gl.uniform1i(lift.u.u_kind, m === FULL ? 1 : kindOf(m));
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, m === FULL ? null : m);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tile.tex());
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      masked.set(idx, tex);
+    }
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
+
+    // Each tile with a one-pixel apron from its neighbours: only a pixel of each neighbour lands inside.
+    gl.useProgram(g.copy.program);
+    const u = g.copy.u;
+    gl.uniform1i(u.u_tex, 0);
+    gl.uniform1f(u.u_alpha, 1);
+    gl.uniform4f(u.u_uv, 0, 0, 1, 1);
+    gl.uniform2f(u.u_target, A, A);
+    gl.uniform1f(u.u_flip, 1);
+    for (const idx of masked.keys()) {
+      // Mipmapped, for drawing them straight to the screen when zoomed out.
+      const tex = createTexture(gl, A, A, { mipmaps: true });
+      bindTarget(gl, tex, A, A);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      const c = idx % doc.cols;
+      const r = Math.floor(idx / doc.cols);
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const cc = c + dx;
+          const rr = r + dy;
+          if (cc < 0 || rr < 0 || cc >= doc.cols || rr >= doc.rows) continue;
+          const n = masked.get(rr * doc.cols + cc);
+          if (!n) continue;
+          gl.bindTexture(gl.TEXTURE_2D, n);
+          gl.uniform4f(u.u_rect, 1 + dx * T, 1 + dy * T, T, T);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      this.src.set(idx, tex);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    for (const t of masked.values()) if (!borrowed.has(t)) giveTileTexture(t);
+
+    this.targets = targetsOf(doc, this.src.keys(), this.m);
+    this.setFilter();
+    if (copy) return;
+    // The hole: the layer without what was lifted.
+    const changes = new Map<number, Tile | null>();
+    if (sel) {
+      const erase = this.erased(layer, sel);
+      for (const [idx, t] of erase) changes.set(idx, t);
+    } else layer.tiles.forEach((t, idx) => t && changes.set(idx, null));
+    this.hole = tilesStep(doc, layer, changes, "Move selected pixels", "move");
+  }
+
+  /** The layer's tiles with the selected part taken away (premultiplied: times one minus the mask). */
+  private erased(layer: Layer, sel: Selection): Map<number, Tile | null> {
+    const doc = this.doc;
+    const out = new Map<number, Tile | null>();
+    for (let idx = 0; idx < doc.tileCount; idx++) {
+      const t = layer.tiles[idx];
+      const m = sel.tiles[idx];
+      if (!t || !m) continue;
+      if (m === FULL) {
+        out.set(idx, null);
+        continue;
+      }
+      out.set(idx, new Tile(eraseTile(t.tex(), m)));
+    }
+    return out;
+  }
+
+  /** Whole-pixel transforms sample the nearest pixel (exact); others blend, and shrinking reads the mipmaps. */
+  private setFilter() {
+    const { gl } = getGpu();
+    const f = isExact(this.m) ? gl.NEAREST : gl.LINEAR;
+    if (f === this.filter) return;
+    this.filter = f;
+    for (const tex of this.src.values()) {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
+
+  /**
+   * True while the pixels can be drawn straight onto the screen over the
+   * finished image instead of into its tiles: their layer is the top one that
+   * shows, at full opacity in Normal mode, so the result is the same.
+   * Dragging then costs one quad per tile, not rebuilding every tile it covers.
+   */
+  direct = false;
+
+  syncDirect() {
+    const doc = this.doc;
+    const layer = this.pixels ? doc.layer(this.layerId) : null;
+    let direct = !!layer && layer.visible && layer.opacity === 1 && layer.blend === "normal";
+    if (direct) for (const l of doc.layers.slice(doc.layers.indexOf(layer!) + 1)) if (l.visible && l.opacity > 0) direct = false;
+    if (direct === this.direct) return;
+    this.direct = direct;
+    this.dropCache();
+    for (const idx of this.targets.keys()) doc.dirty.add(idx);
+  }
+
+  /** Draws the pixels onto the screen (when `direct`), clipped to the canvas. */
+  drawOnScreen(width: number, height: number) {
+    const v = this.doc.view;
+    if (!this.direct || !v || !this.src.size) return;
+    const g = getGpu();
+    const { gl } = g;
+    const p = progs().xf;
+    const z = v.zoom;
+    const ox = Math.round(v.x);
+    const oy = Math.round(v.y);
+    const m = this.m;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, width, height);
+    gl.useProgram(p.program);
+    gl.bindVertexArray(g.quad);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.enable(gl.SCISSOR_TEST);
+    const cw = this.doc.width * z;
+    const ch = this.doc.height * z;
+    gl.scissor(ox, height - Math.round(oy + ch), Math.round(cw), Math.round(ch));
+    gl.uniformMatrix3fv(p.u.u_m, false, [z * m[0], z * m[1], 0, z * m[2], z * m[3], 0, z * m[4] + ox, z * m[5] + oy, 1]);
+    gl.uniform2f(p.u.u_target, width, height);
+    gl.uniform2f(p.u.u_offset, 0, 0);
+    gl.uniform1f(p.u.u_size, T);
+    gl.uniform1f(p.u.u_flip, -1);
+    gl.uniform1i(p.u.u_tex, 0);
+    gl.uniform4f(p.u.u_uv, 1 / A, 1 / A, T / A, T / A);
+    gl.activeTexture(gl.TEXTURE0);
+    for (const [s, tex] of this.src) {
+      const r = this.doc.tileRect(s);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.uniform2f(p.u.u_origin, r.x, r.y);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.disable(gl.BLEND);
+  }
+
+  /** Moves the floating pixels (and selection) to `m`, from where they were lifted. */
+  setTransform(m: Affine) {
+    if (sameAffine(m, this.m)) return;
+    for (const idx of this.targets.keys()) this.doc.dirty.add(idx);
+    this.dropCache();
+    this.m = m;
+    this.targets = targetsOf(this.doc, this.src.keys(), m);
+    for (const idx of this.targets.keys()) this.doc.dirty.add(idx);
+    this.setFilter();
+    this.doc.selectionRev++;
+  }
+
+  private dropCache() {
+    for (const t of this.cache.values()) if (t) giveTileTexture(t);
+    this.cache.clear();
+  }
+
+  /** The transformed pixels in tile `idx` for the compositor (none while they're drawn straight to the screen). */
+  tile(idx: number): WebGLTexture | null {
+    return this.direct ? null : this.render(idx);
+  }
+
+  /** The transformed pixels in tile `idx`, made when first asked for. */
+  private render(idx: number): WebGLTexture | null {
+    const hit = this.cache.get(idx);
+    if (hit !== undefined) return hit;
+    const list = this.targets.get(idx);
+    if (!list) {
+      this.cache.set(idx, null);
+      return null;
+    }
+    const g = getGpu();
+    const { gl } = g;
+    const p = progs().xf;
+    const tex = takeTileTexture();
+    bindTarget(gl, tex, T, T);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(p.program);
+    gl.bindVertexArray(g.quad);
+    gl.disable(gl.BLEND);
+    uniformsFor(p.u, this.m);
+    gl.uniform4f(p.u.u_uv, 1 / A, 1 / A, T / A, T / A);
+    gl.uniform2f(p.u.u_offset, (idx % this.doc.cols) * T, Math.floor(idx / this.doc.cols) * T);
+    gl.activeTexture(gl.TEXTURE0);
+    for (const s of list) {
+      const r = this.doc.tileRect(s);
+      gl.bindTexture(gl.TEXTURE_2D, this.src.get(s)!);
+      gl.uniform2f(p.u.u_origin, r.x, r.y);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    this.cache.set(idx, tex);
+    return tex;
+  }
+
+  /** Puts the pixels down (or the selection), as one history step. */
+  put(label: string, icon = "move") {
+    const doc = this.doc;
+    const m = this.m;
+    const unchanged = sameAffine(m, IDENTITY);
+    const steps: Step[] = [];
+    const layer = this.pixels ? doc.layer(this.layerId) : null;
+    if (this.pixels && (!layer || unchanged)) {
+      // Nowhere to put them, or they never moved: as it was.
+      this.cancel();
+      return;
+    }
+    if (layer) {
+      if (this.hole) steps.push(this.hole);
+      this.hole = null;
+      const changes = new Map<number, Tile | null>();
+      for (const idx of this.targets.keys()) {
+        const top = this.render(idx);
+        if (!top) continue;
+        changes.set(idx, new Tile(overTile(layer.tiles[idx]?.tex() ?? null, top)));
+      }
+      steps.push(tilesStep(doc, layer, changes, label, icon));
+    }
+    const before = doc.selection;
+    const after = this.selection ? transformSelection(doc, this.selection, this.box, m) : null;
+    if (before !== after) {
+      before?.retain();
+      after?.retain();
+      putSelection(doc, after);
+      steps.push({
+        label,
+        icon,
+        undo: () => putSelection(doc, before),
+        redo: () => putSelection(doc, after),
+        dispose: () => {
+          before?.release();
+          after?.release();
+        },
+      });
+    }
+    this.finish();
+    if (steps.length) commit(doc, steps.length === 1 ? { ...steps[0], label, icon } : combine(label, icon, steps));
+  }
+
+  /** Back where they came from, with nothing in the history. */
+  cancel() {
+    if (this.hole) {
+      this.hole.undo();
+      this.hole.dispose(false);
+      this.hole = null;
+    }
+    this.finish();
+  }
+
+  private finish() {
+    for (const idx of this.targets.keys()) this.doc.dirty.add(idx);
+    this.dropCache();
+    const { gl } = getGpu();
+    for (const t of this.src.values()) deleteTexture(gl, t);
+    this.src.clear();
+    this.selection?.release();
+    if (this.doc.floating === this) this.doc.floating = null;
+    this.doc.selectionRev++;
+    this.doc.touch();
+  }
+
+  /** The document is closing. */
+  dispose() {
+    this.hole?.dispose(true);
+    this.hole = null;
+    this.finish();
+  }
+}
+
+/** A layer tile with the masked part taken away. */
+function eraseTile(src: WebGLTexture, mask: WebGLTexture): WebGLTexture {
+  const g = getGpu();
+  const { gl } = g;
+  const p = erase();
+  const tex = takeTileTexture();
+  gl.useProgram(p.program);
+  gl.bindVertexArray(g.quad);
+  gl.disable(gl.BLEND);
+  bindTarget(gl, tex, T, T);
+  gl.uniform1i(p.u.u_src, 0);
+  gl.uniform1i(p.u.u_mask, 1);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, mask);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, src);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.activeTexture(gl.TEXTURE0);
+  return tex;
+}
+
+let eraseProgram: Program | null = null;
+function erase(): Program {
+  return (eraseProgram ??= createProgram(
+    getGpu().gl,
+    FULL_VS,
+    `#version 300 es
+precision highp float;
+uniform sampler2D u_src;
+uniform sampler2D u_mask;
+out vec4 o;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  o = texelFetch(u_src, p, 0) * (1.0 - texelFetch(u_mask, p, 0).r);
+}`,
+  ));
+}
+
+/** `top` over `back` in a new tile. */
+function overTile(back: WebGLTexture | null, top: WebGLTexture): WebGLTexture {
+  const g = getGpu();
+  const { gl } = g;
+  const p = progs().over;
+  const tex = takeTileTexture();
+  gl.useProgram(p.program);
+  gl.bindVertexArray(g.quad);
+  gl.disable(gl.BLEND);
+  bindTarget(gl, tex, T, T);
+  gl.uniform1i(p.u.u_back, 0);
+  gl.uniform1i(p.u.u_top, 1);
+  gl.uniform1i(p.u.u_hasBack, back ? 1 : 0);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, top);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, back);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.activeTexture(gl.TEXTURE0);
+  return tex;
+}

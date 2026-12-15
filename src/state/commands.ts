@@ -9,7 +9,7 @@ import { t } from "../lib/i18n";
 import { IN_TAURI, pickImages } from "../lib/api";
 import { activeDoc, app, bump, paintSettings, type ToolId } from "./app";
 import { openDialog } from "./dialogs";
-import { closeAll, closeDoc, imageCommands, layerCommands, openFiles, quickExport, redo, selectDoc, undo } from "./editor";
+import { closeAll, closeDoc, imageCommands, layerCommands, openFiles, quickExport, redo, selectDoc, settle, undo } from "./editor";
 import { actualSize, fit, zoomStep } from "./viewport";
 import { selectCommands as sel } from "./select";
 import { swapColors } from "../components/ColorPicker";
@@ -66,7 +66,15 @@ export async function quit() {
   }
 }
 
+/** Commands that leave the document alone, so pixels being moved stay afloat. */
+const KEEPS_FLOATING = /^(view|help|color|brush)\.|^(edit\.undo|edit\.redo|edit\.settings|file\.new|file\.open)$/;
+
 export function buildCommands(): Command[] {
+  // Anything else puts down what the move tools are moving first.
+  return commandList().map((c) => (KEEPS_FLOATING.test(c.id) ? c : { ...c, run: () => (settle(), c.run()) }));
+}
+
+function commandList(): Command[] {
   const doc = () => activeDoc()!;
   return [
     // File
@@ -218,6 +226,8 @@ export interface ToolDef {
 }
 
 export const TOOLS: ToolDef[] = [
+  { id: "move-pixels", label: "Move selected pixels", icon: "move", key: "M" },
+  { id: "move-selection", label: "Move selection", icon: "square-dashed-mouse-pointer", key: "M" },
   { id: "select-rect", label: "Rectangle select", icon: "square-dashed", key: "S" },
   { id: "select-lasso", label: "Lasso select", icon: "lasso", key: "S" },
   { id: "select-ellipse", label: "Ellipse select", icon: "circle-dashed", key: "S" },

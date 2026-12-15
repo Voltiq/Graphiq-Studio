@@ -100,11 +100,15 @@ test build driven with real input over the WebView debug port):
 - [x] Feather, expand, contract, border, smooth; select colour range (fuzziness, live preview)
 - [x] Quick mask (`Q`): paint a selection with any brush
 - [ ] Painting, fills, erasing and adjustments stay inside the selection (painting, fills and erasing: done)
-- [ ] Move pixels (`M`) and move selection (`M` again): drag, nudge with arrows (1 px / `Ctrl` 10 px),
+- [x] Move pixels (`M`) and move selection (`M` again): drag, nudge with arrows (1 px / `Ctrl` 10 px),
       scale with handles (`Shift` keep ratio, `Alt` from centre), rotate (`Shift` 15°)
 - [ ] Cut, copy, copy merged, paste, paste into new layer, paste into new image (Windows clipboard)
 - [x] Delete erases the selection, `Backspace` fills it with the primary colour
 - [x] Crop to selection (`Ctrl+Shift+X`)
+
+**Measured for v0.2.2** (8000 × 6000, everything selected and moving): lifting 0.35 s, each frame while
+dragging or rotating 15 ms, putting down 0.47 s, undo and redo under 50 ms. A small selection lifts and
+moves in 30 ms.
 
 **Measured for v0.2.0** (8000 × 6000, test build, real input): magic wand 0.56 s connected over most of
 the image, 0.44 s global; fill 60 ms; select all, invert, undo 13 ms; crop 180 ms. With a selection on

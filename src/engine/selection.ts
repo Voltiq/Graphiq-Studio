@@ -154,6 +154,21 @@ void main() {
   o = u_color * (1.0 - s);
 }`;
 
+/** Mask tiles to the screen: image pixels through `u_xf` (the move tools' transform and the view), y down. */
+const SCREEN_VS = `#version 300 es
+in vec2 a_pos;
+uniform vec4 u_rect;
+uniform vec4 u_uv;
+uniform vec2 u_target;
+uniform mat3 u_xf;
+out vec2 v_uv;
+void main() {
+  vec2 p = (u_xf * vec3(u_rect.xy + a_pos * u_rect.zw, 1.0)).xy;
+  v_uv = u_uv.xy + a_pos * u_uv.zw;
+  vec2 clip = p / u_target * 2.0 - 1.0;
+  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+}`;
+
 let programs: { combine: Program; screen: Program; ants: Program; tint: Program; bake: Program } | null = null;
 
 function progs() {
@@ -161,7 +176,7 @@ function progs() {
     const { gl } = getGpu();
     programs = {
       combine: createProgram(gl, QUAD_VS, COMBINE_FS),
-      screen: createProgram(gl, QUAD_VS, SCREEN_FS),
+      screen: createProgram(gl, SCREEN_VS, SCREEN_FS),
       ants: createProgram(gl, QUAD_VS, ANTS_FS),
       tint: createProgram(gl, QUAD_VS, TINT_FS),
       bake: createProgram(gl, QUAD_VS, MASK_BAKE_FS),
@@ -612,6 +627,8 @@ export function invert(doc: Doc, sel: Selection | null): Selection | null {
  * around what's selected (at least half selected). Null when nothing is.
  */
 export function tightBounds(doc: Doc, sel: Selection): Rect | null {
+  const hit = tightCache.get(sel);
+  if (hit !== undefined) return hit;
   const g = getGpu();
   const { gl } = g;
   let x0 = Infinity;
@@ -620,10 +637,21 @@ export function tightBounds(doc: Doc, sel: Selection): Rect | null {
   let y1 = -Infinity;
   const buf = new Uint8Array(T * T * 4);
   const b = sel.bounds;
-  for (const idx of doc.tilesIn(b.x, b.y, b.x + b.w, b.y + b.h)) {
+  const tiles = doc.tilesIn(b.x, b.y, b.x + b.w, b.y + b.h).filter((idx) => sel.tiles[idx]);
+  // Outermost tiles first: once they've set the bounds, the tiles inside them can't change it and aren't read.
+  const cols = tiles.map((i) => i % doc.cols);
+  const rows = tiles.map((i) => Math.floor(i / doc.cols));
+  const [c0, c1, r0, r1] = [Math.min(...cols), Math.max(...cols), Math.min(...rows), Math.max(...rows)];
+  const depth = (i: number) => {
+    const c = i % doc.cols;
+    const r = Math.floor(i / doc.cols);
+    return Math.min(c - c0, c1 - c, r - r0, r1 - r);
+  };
+  tiles.sort((a, b2) => depth(a) - depth(b2));
+  for (const idx of tiles) {
     const t = sel.tiles[idx];
-    if (!t) continue;
     const r = doc.tileRect(idx);
+    if (r.x >= x0 && r.y >= y0 && r.x + r.w <= x1 && r.y + r.h <= y1) continue;
     if (t === FULL) {
       x0 = Math.min(x0, r.x);
       y0 = Math.min(y0, r.y);
@@ -631,19 +659,42 @@ export function tightBounds(doc: Doc, sel: Selection): Rect | null {
       y1 = Math.max(y1, r.y + r.h);
       continue;
     }
-    bindTarget(gl, t, T, T);
+    bindTarget(gl, t as WebGLTexture, T, T);
     gl.readPixels(0, 0, T, T, gl.RGBA, gl.UNSIGNED_BYTE, buf);
     for (let y = 0; y < r.h; y++) {
+      const row = y * T * 4;
+      let first = -1;
       for (let x = 0; x < r.w; x++) {
-        if (buf[(y * T + x) * 4] < 128) continue;
-        x0 = Math.min(x0, r.x + x);
-        y0 = Math.min(y0, r.y + y);
-        x1 = Math.max(x1, r.x + x + 1);
-        y1 = Math.max(y1, r.y + y + 1);
+        if (buf[row + x * 4] >= 128) {
+          first = x;
+          break;
+        }
       }
+      if (first < 0) continue;
+      let last = first;
+      for (let x = r.w - 1; x > first; x--) {
+        if (buf[row + x * 4] >= 128) {
+          last = x;
+          break;
+        }
+      }
+      x0 = Math.min(x0, r.x + first);
+      x1 = Math.max(x1, r.x + last + 1);
+      y0 = Math.min(y0, r.y + y);
+      y1 = Math.max(y1, r.y + y + 1);
     }
   }
-  return x1 > x0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  const out = x1 > x0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  tightCache.set(sel, out);
+  return out;
+}
+
+/** Tight boxes already found, by selection (they never change). */
+const tightCache = new WeakMap<Selection, Rect | null>();
+
+/** Tells `tightBounds` a selection's box when it is known without looking (the move tools know where they put it). */
+export function knowTightBounds(sel: Selection, box: Rect | null) {
+  tightCache.set(sel, box);
 }
 
 // ----- On screen -----
@@ -654,14 +705,24 @@ let screen: { tex: WebGLTexture; w: number; h: number; key: string } | null = nu
  * Draws the selection's outline (and, for quick mask, the tint) over the view.
  * `phase` moves the ants. Called by drawView after the image.
  */
-export function drawSelection(doc: Doc, sel: Selection | null, width: number, height: number, dpr: number, phase: number, quickMask: boolean) {
+export function drawSelection(
+  doc: Doc,
+  sel: Selection | null,
+  width: number,
+  height: number,
+  dpr: number,
+  phase: number,
+  quickMask: boolean,
+  /** Where the move tools have taken it, if anywhere. */
+  m: readonly number[] = [1, 0, 0, 1, 0, 0],
+) {
   const g = getGpu();
   const { gl } = g;
   const v = doc.view;
   if (!v) return;
   const p = progs();
   // The mask at screen resolution, redrawn only when something changed.
-  const key = `${v.x},${v.y},${v.zoom},${width},${height}`;
+  const key = `${v.x},${v.y},${v.zoom},${width},${height},${m.join(",")}`;
   if (!screen || screen.w !== width || screen.h !== height) {
     if (screen) deleteTexture(gl, screen.tex);
     screen = { tex: createTexture(gl, width, height, { format: "r8" }), w: width, h: height, key: "" };
@@ -686,9 +747,14 @@ export function drawSelection(doc: Doc, sel: Selection | null, width: number, he
     gl.activeTexture(gl.TEXTURE0);
     // Nothing bound to sample from while drawing into the screen mask (it may still be bound from the last frame).
     gl.bindTexture(gl.TEXTURE_2D, null);
-    const filter = v.zoom >= 1 ? gl.NEAREST : gl.LINEAR;
     const ox = Math.round(v.x);
     const oy = Math.round(v.y);
+    const z = v.zoom;
+    const moved = m[0] !== 1 || m[1] !== 0 || m[2] !== 0 || m[3] !== 1;
+    const filter = v.zoom >= 1 && !moved ? gl.NEAREST : gl.LINEAR;
+    // Image to screen: the transform, then the view.
+    gl.uniformMatrix3fv(p.screen.u.u_xf, false, [z * m[0], z * m[1], 0, z * m[2], z * m[3], 0, z * m[4] + ox, z * m[5] + oy, 1]);
+    gl.uniform2f(p.screen.u.u_target, width, height);
     const todo = new Set<number>();
     if (sel) {
       const b = sel.bounds;
@@ -714,8 +780,8 @@ export function drawSelection(doc: Doc, sel: Selection | null, width: number, he
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
       }
-      // Same orientation as the screen (y down), flipped like the view.
-      quad(p.screen.u, [ox + r.x * v.zoom, oy + r.y * v.zoom, r.w * v.zoom, r.h * v.zoom], [0, 0, r.w / T, r.h / T], [width, height], -1);
+      gl.uniform4f(p.screen.u.u_rect, r.x, r.y, r.w, r.h);
+      gl.uniform4f(p.screen.u.u_uv, 0, 0, r.w / T, r.h / T);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       if (t && t !== FULL) {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);

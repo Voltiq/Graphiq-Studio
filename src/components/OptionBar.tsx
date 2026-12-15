@@ -1,4 +1,4 @@
-import { Activity, Maximize, Minus, Plus, Scan, Square, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite } from "lucide-react";
+import { Activity, Check, X, Maximize, Minus, Plus, Scan, Square, SquaresExclude, SquaresIntersect, SquaresSubtract, SquaresUnite } from "lucide-react";
 import type { SelectMode } from "../engine/selection";
 import { formatZoom } from "../engine/view";
 import { icon } from "../lib/icons";
@@ -6,6 +6,7 @@ import { t } from "../lib/i18n";
 import { activeDoc, app, bump, isSelectTool, paintSettings, useApp } from "../state/app";
 import { TOOLS } from "../state/commands";
 import { actualSize, fit, zoomStep } from "../state/viewport";
+import { settle } from "../state/editor";
 import { Button, IconButton } from "./ui/Button";
 import { Checkbox, NumberField, Segmented, Slider } from "./ui/Controls";
 
@@ -158,6 +159,27 @@ export function OptionBar() {
               : a.tool === "select-lasso" && a.select.lasso === "polygon"
                 ? t("Click the corners; double-click or Enter closes, Esc cancels.")
                 : t("Shift keeps a square or circle. Ctrl adds, Alt subtracts.")}
+          </span>
+        </>
+      )}
+
+      {(a.tool === "move-pixels" || a.tool === "move-selection") && (
+        <>
+          {doc?.floating && (
+            <>
+              <Button spacing="compact" appearance="primary" iconBefore={Check} shortcut="Enter" onClick={() => settle(doc)}>
+                {t("Apply")}
+              </Button>
+              <Button spacing="compact" iconBefore={X} shortcut="Esc" onClick={() => settle(doc, true)}>
+                {t("Cancel")}
+              </Button>
+              <span className="vsep" aria-hidden="true" />
+            </>
+          )}
+          <span className="opt-hint">
+            {a.tool === "move-pixels"
+              ? t("Drag to move, a handle to scale, outside the box to rotate. Shift keeps the ratio or steps by 15°, Ctrl+drag moves a copy.")
+              : t("Moves the selection's outline, not the pixels. Drag a handle to scale, outside the box to rotate.")}
           </span>
         </>
       )}

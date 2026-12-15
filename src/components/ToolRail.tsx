@@ -6,7 +6,7 @@ import { app, bump, useApp } from "../state/app";
 import { TOOLS } from "../state/commands";
 import { swapColors } from "./ColorPicker";
 
-const GROUPS = [["select-rect", "select-lasso", "select-ellipse", "magic-wand"], ["brush", "pencil", "eraser"], ["picker"], ["pan", "zoom"]];
+const GROUPS = [["move-pixels", "move-selection"], ["select-rect", "select-lasso", "select-ellipse", "magic-wand"], ["brush", "pencil", "eraser"], ["picker"], ["pan", "zoom"]];
 
 /** The tools, grouped, with the primary and secondary colour at the bottom. */
 export function ToolRail() {

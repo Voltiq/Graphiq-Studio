@@ -62,7 +62,10 @@ function bindSelection(u: Record<string, WebGLUniformLocation>, sel: Selection |
 /** Layers that show something in tile `idx`, bottom first. */
 function contributors(doc: Doc, idx: number): Layer[] {
   const s = doc.stroke;
-  return doc.layers.filter((l) => l.visible && l.opacity > 0 && (l.tiles[idx] || (s && s.layerId === l.id && s.tiles.has(idx) && s.mode === 1)));
+  const f = doc.floating;
+  return doc.layers.filter(
+    (l) => l.visible && l.opacity > 0 && (l.tiles[idx] || (s && s.layerId === l.id && s.tiles.has(idx) && s.mode === 1) || (f && f.layerId === l.id && f.tile(idx))),
+  );
 }
 
 interface Pass {
@@ -71,6 +74,8 @@ interface Pass {
   mode: number;
   strokeTex?: WebGLTexture;
   stroke?: Stroke;
+  /** Moved pixels over this layer's own. */
+  floatTex?: WebGLTexture | null;
 }
 
 /** Composites `passes` (bottom first) for tile `idx` into `target`, through the scratch pair. */
@@ -88,6 +93,7 @@ function stackInto(doc: Doc, idx: number, passes: Pass[], target: WebGLTexture) 
   gl.uniform1i(u.u_src, 1);
   gl.uniform1i(u.u_stroke, 2);
   gl.uniform1i(u.u_sel, 3);
+  gl.uniform1i(u.u_float, 4);
   gl.uniform2f(u.u_origin, x, y);
   if (passes.some((p) => p.strokeTex)) bindSelection(u, doc.selection, idx);
   let back: WebGLTexture | null = null;
@@ -107,11 +113,18 @@ function stackInto(doc: Doc, idx: number, passes: Pass[], target: WebGLTexture) 
       gl.uniform4f(u.u_strokeColor, ...pass.stroke!.color);
       gl.uniform1f(u.u_strokeOpacity, pass.stroke!.opacity);
     }
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, pass.floatTex ?? null);
+    gl.uniform1i(u.u_hasFloat, pass.floatTex ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE0);
     gl.uniform1f(u.u_opacity, pass.opacity);
     gl.uniform1i(u.u_mode, pass.mode);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     back = to;
   });
+  gl.activeTexture(gl.TEXTURE4);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.activeTexture(gl.TEXTURE0);
 }
 
 /** Rebuilds one composite tile. Returns how many layer passes it took. */
@@ -130,7 +143,8 @@ export function compositeTile(doc: Doc, idx: number): number {
     idx,
     layers.map((l) => {
       const strokeTex = s && s.layerId === l.id ? s.tiles.get(idx) : undefined;
-      return { tile: l.tiles[idx], opacity: l.opacity, mode: BLEND_INDEX[l.blend], strokeTex, stroke: s ?? undefined };
+      const floatTex = doc.floating && doc.floating.layerId === l.id ? doc.floating.tile(idx) : null;
+      return { tile: l.tiles[idx], opacity: l.opacity, mode: BLEND_INDEX[l.blend], strokeTex, stroke: s ?? undefined, floatTex };
     }),
     comp,
   );
@@ -161,12 +175,14 @@ export function mergeTiles(doc: Doc, layers: Layer[], asBase = true): (Tile | nu
  * Composites dirty tiles, the ones in `visible` (tile indices) first, until
  * about `budget` layer passes are done. Returns true when tiles are left.
  */
-export function processDirty(doc: Doc, visible: number[] | null, budget = 600): boolean {
+export function processDirty(doc: Doc, visible: number[] | null, budget = 600, ms = Infinity): boolean {
+  doc.floating?.syncDirect();
   if (doc.dirty.size === 0) return false;
   let spent = 0;
+  const until = performance.now() + ms;
   const order = visible ? [...visible.filter((i) => doc.dirty.has(i)), ...[...doc.dirty].filter((i) => !visible.includes(i))] : [...doc.dirty];
   for (const idx of order) {
-    if (spent >= budget) break;
+    if (spent >= budget || performance.now() > until) break;
     doc.dirty.delete(idx);
     if (idx >= doc.tileCount) continue;
     spent += compositeTile(doc, idx) + 1;
@@ -247,7 +263,8 @@ export function drawView(doc: Doc, o: DrawOptions) {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
   gl.disable(gl.BLEND);
-  if (doc.selection || o.quickMask) drawSelection(doc, doc.selection, o.width, o.height, o.dpr, o.antsPhase ?? 0, !!o.quickMask);
+  doc.floating?.drawOnScreen(o.width, o.height);
+  if (doc.selection || o.quickMask) drawSelection(doc, doc.selection, o.width, o.height, o.dpr, o.antsPhase ?? 0, !!o.quickMask, doc.floating?.m);
 }
 
 // ----- Brush -----

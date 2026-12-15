@@ -6,8 +6,11 @@ import { drawView, processDirty, readPixel, visibleTiles } from "../engine/rende
 import { toImage, zoomAbout } from "../engine/view";
 import { t } from "../lib/i18n";
 import { toast } from "../lib/toast";
-import { activeDoc, app, bump, paintSettings, rememberColor, type Rgba } from "../state/app";
-import { afterEdit, changed } from "../state/editor";
+import { activeDoc, app, bump, isMoveTool, paintSettings, rememberColor, type Rgba } from "../state/app";
+import { afterEdit, changed, settle } from "../state/editor";
+import { applyAffine, Floating, type Affine } from "../engine/floating";
+import type { Rect } from "../engine/selection";
+import { dragTransform, floatFor, HANDLES, insideQuad, moveBox, nudge, type XformOp } from "../state/transform";
 import { pointer } from "../state/pointer";
 import { selectCommands, selectEllipse, selectLasso, selectRect, selectWand } from "../state/select";
 import type { SelectMode } from "../engine/selection";
@@ -24,7 +27,32 @@ type Drag =
   | { kind: "pick"; target: "primary" | "secondary"; composite: boolean }
   | { kind: "marquee"; shape: "rect" | "ellipse"; x0: number; y0: number; x1: number; y1: number; square: boolean; mode: SelectMode }
   | { kind: "lasso"; points: [number, number][]; mode: SelectMode }
-  | { kind: "polygon"; points: [number, number][]; mode: SelectMode; hover: [number, number] | null };
+  | { kind: "polygon"; points: [number, number][]; mode: SelectMode; hover: [number, number] | null }
+  | { kind: "xform"; op: XformOp; m0: Affine; box: Rect; start: [number, number]; float: Floating };
+
+/** Where a point on the move box is on screen, in device pixels. */
+function boxPoint(d: Doc, at: { box: Rect; m: Affine }, u: number, v: number): [number, number] {
+  const [x, y] = applyAffine(at.m, at.box.x + u * at.box.w, at.box.y + v * at.box.h);
+  const view = d.view!;
+  return [Math.round(view.x) + x * view.zoom, Math.round(view.y) + y * view.zoom];
+}
+
+/** What a press at (sx, sy) on the move box would do, and the cursor for it. */
+function hitBox(d: Doc, at: { box: Rect; m: Affine }, sx: number, sy: number): { op: XformOp; cursor: string } {
+  const r = 7 * viewport.dpr;
+  const c = boxPoint(d, at, 0.5, 0.5);
+  for (const [, hx, hy] of HANDLES) {
+    const [px, py] = boxPoint(d, at, hx, hy);
+    if (Math.hypot(sx - px, sy - py) <= r) {
+      // The resize cursor that points the way this handle moves on screen.
+      const angle = Math.atan2(py - c[1], px - c[0]);
+      const k = ((Math.round(angle / (Math.PI / 4)) % 4) + 4) % 4;
+      return { op: { kind: "scale", hx, hy }, cursor: ["ew", "nwse", "ns", "nesw"][k] };
+    }
+  }
+  const quad = [boxPoint(d, at, 0, 0), boxPoint(d, at, 1, 0), boxPoint(d, at, 1, 1), boxPoint(d, at, 0, 1)];
+  return insideQuad(quad, sx, sy) ? { op: { kind: "move" }, cursor: "move" } : { op: { kind: "rotate" }, cursor: "rotate" };
+}
 
 /** The selection mode for a click: Ctrl adds, Alt subtracts; with the right button Ctrl inverts and Alt intersects (Paint.NET). */
 function modeFor(e: { ctrlKey: boolean; altKey: boolean; button: number }): SelectMode {
@@ -67,6 +95,7 @@ export function Viewport({ doc }: { doc: Doc }) {
   const shadow = useRef<HTMLDivElement>(null);
   const cursor = useRef<HTMLDivElement>(null);
   const outline = useRef<SVGSVGElement>(null);
+  const handles = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
   const [glError, setGlError] = useState<string | null>(null);
 
@@ -121,11 +150,12 @@ export function Viewport({ doc }: { doc: Doc }) {
       const animating = stepAnimation(now);
       let draw = takeInvalidation() || animating;
       if (d.dirty.size) {
-        processDirty(d, visibleTiles(d, viewport.width, viewport.height));
+        // While something floats, rebuild a share of the tiles each frame so dragging stays smooth; the rest follow.
+        processDirty(d, visibleTiles(d, viewport.width, viewport.height), d.floating ? 48 : 600);
         draw = true;
       }
       idle = draw || d.dirty.size ? 0 : idle + 1;
-      if (idle < 30) raf = requestAnimationFrame(frame);
+      if (idle < 30) raf = requestAnimationFrame(frameAndHandles);
       // Marching ants: the dash moves a pixel every 60 ms while there is a selection. When nothing
       // else is happening the loop sleeps and a timer wakes it for the next step, rather than running every frame.
       const ants = !!d.selection && !app.quickMask;
@@ -138,7 +168,7 @@ export function Viewport({ doc }: { doc: Doc }) {
         if (!raf && !antsTimer) {
           antsTimer = window.setTimeout(() => {
             antsTimer = 0;
-            if (!raf) raf = requestAnimationFrame(frame);
+            if (!raf) raf = requestAnimationFrame(frameAndHandles);
           }, ANTS_MS - (now % ANTS_MS) + 1);
         }
       }
@@ -156,9 +186,14 @@ export function Viewport({ doc }: { doc: Doc }) {
       drawOutline(d);
       placeShadow(d);
     };
+    const frameAndHandles = (now: number) => {
+      frame(now);
+      const d = activeDoc();
+      if (d) drawHandles(d);
+    };
     frames.wake = () => {
       idle = 0;
-      if (!raf) raf = requestAnimationFrame(frame);
+      if (!raf) raf = requestAnimationFrame(frameAndHandles);
     };
     frames.wake();
     return () => {
@@ -250,6 +285,34 @@ export function Viewport({ doc }: { doc: Doc }) {
     el.querySelectorAll("path").forEach((p) => p.setAttribute("d", path));
   }
 
+  /** The move tools' box and handles over the canvas, when one of them is in use. */
+  const handlesKey = useRef("");
+  function drawHandles(d: Doc) {
+    const el = handles.current;
+    if (!el) return;
+    const tool = app.tool;
+    const at = d.view && isMoveTool(tool) ? moveBox(d, tool === "move-pixels") : null;
+    const corners = at ? [boxPoint(d, at, 0, 0), boxPoint(d, at, 1, 0), boxPoint(d, at, 1, 1), boxPoint(d, at, 0, 1)] : [];
+    const key = corners.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ") + (d.floating ? "f" : "");
+    if (key === handlesKey.current) return;
+    handlesKey.current = key;
+    if (!at) {
+      el.classList.remove("is-on");
+      return;
+    }
+    const k = 1 / viewport.dpr;
+    el.classList.add("is-on");
+    el.classList.toggle("is-floating", !!d.floating);
+    const pts = corners.map(([x, y]) => `${(x * k).toFixed(1)},${(y * k).toFixed(1)}`).join(" ");
+    el.querySelectorAll("polygon").forEach((p) => p.setAttribute("points", pts));
+    el.querySelectorAll("rect").forEach((r, i) => {
+      const [, hx, hy] = HANDLES[i];
+      const [x, y] = boxPoint(d, at, hx, hy);
+      r.setAttribute("x", (x * k - 4).toFixed(1));
+      r.setAttribute("y", (y * k - 4).toFixed(1));
+    });
+  }
+
   function color(c: Rgba): [number, number, number, number] {
     return [c.r / 255, c.g / 255, c.b / 255, c.a];
   }
@@ -302,6 +365,26 @@ export function Viewport({ doc }: { doc: Doc }) {
     }
     if (e.button !== 0 && e.button !== 2) return;
     const secondary = e.button === 2;
+
+    if (isMoveTool(tool)) {
+      const pixels = tool === "move-pixels";
+      const at = moveBox(d, pixels);
+      if (!at) {
+        if (!pixels) toast({ kind: "info", title: t("Nothing is selected"), description: t("Select something to move its outline.") });
+        return;
+      }
+      if (pixels && d.active && !d.active.visible) {
+        toast({ kind: "warning", title: t("The layer is hidden"), description: t("Show it to move its pixels.") });
+        return;
+      }
+      const op = secondary ? ({ kind: "rotate" } as const) : hitBox(d, at, sx, sy).op;
+      // Ctrl+drag moves a copy, leaving the pixels where they were (Paint.NET).
+      const f = floatFor(d, pixels, pixels && e.ctrlKey);
+      if (!f) return;
+      capture();
+      drag.current = { kind: "xform", op, m0: f.m, box: f.box, start: [ix, iy], float: f };
+      return;
+    }
 
     if (tool === "zoom") {
       zoomStep(d, secondary || e.altKey ? -1 : 1, [sx, sy]);
@@ -379,7 +462,17 @@ export function Viewport({ doc }: { doc: Doc }) {
     moveCursor(e);
     const g = drag.current;
     const d = activeDoc();
-    if (!g || !d?.view) return;
+    if (!d?.view) return;
+    if (!g && isMoveTool(app.tool)) {
+      const at = moveBox(d, app.tool === "move-pixels");
+      host.current!.dataset.xf = at ? hitBox(d, at, ...local(e)).cursor : "";
+    }
+    if (!g) return;
+    if (g.kind === "xform") {
+      const now = toImage(d.view, ...local(e));
+      g.float.setTransform(dragTransform(g.op, g.box, g.m0, g.start, now, { shift: e.shiftKey, alt: e.altKey }));
+      return;
+    }
     if (g.kind === "pan") {
       const k = viewport.dpr;
       setView(d, { zoom: d.view.zoom, x: g.vx + (e.clientX - g.x) * k, y: g.vy + (e.clientY - g.y) * k });
@@ -415,7 +508,9 @@ export function Viewport({ doc }: { doc: Doc }) {
     host.current?.classList.remove("is-grabbing");
     const d = activeDoc();
     if (!g || !d) return;
-    if (g.kind === "paint") {
+    if (g.kind === "xform") {
+      changed();
+    } else if (g.kind === "paint") {
       g.session.end(g.label, g.icon);
       d.touch();
       afterEdit();
@@ -444,6 +539,20 @@ export function Viewport({ doc }: { doc: Doc }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const g = drag.current;
+      const d = activeDoc();
+      const typing = e.target instanceof HTMLElement && (e.target.closest("input, textarea, select, [contenteditable]") || document.querySelector(".modal"));
+      if (d && !typing && !g && !e.altKey) {
+        // The move tools: arrows nudge (Ctrl: 10 px); Enter puts it down, Esc puts it back.
+        const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+        if (arrow && isMoveTool(app.tool)) {
+          const step = e.ctrlKey ? 10 : 1;
+          nudge(d, arrow[0] * step, arrow[1] * step);
+        } else if (d.floating && (e.key === "Enter" || e.key === "Escape")) settle(d, e.key === "Escape");
+        else return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
       if (g?.kind !== "polygon") return;
       if (e.key === "Enter") finishPolygon(true);
       else if (e.key === "Escape") finishPolygon(false);
@@ -464,6 +573,15 @@ export function Viewport({ doc }: { doc: Doc }) {
   useEffect(() => {
     if (drag.current?.kind === "polygon") finishPolygon(false);
   }, [app.tool, doc]);
+
+  // Another tool puts down what the move tools were moving; so does leaving the document.
+  useEffect(() => {
+    const f = doc.floating;
+    if (f instanceof Floating && (!isMoveTool(app.tool) || f.pixels !== (app.tool === "move-pixels"))) settle(doc);
+    if (host.current && !isMoveTool(app.tool)) host.current.dataset.xf = "";
+    drawHandles(doc);
+  }, [app.tool, doc]);
+  useEffect(() => () => settle(doc), [doc]);
 
   // Wheel: scroll, Shift+wheel sideways, Ctrl+wheel (and touchpad pinch) zooms about the pointer.
   useEffect(() => {
@@ -522,6 +640,13 @@ export function Viewport({ doc }: { doc: Doc }) {
       <svg ref={outline} className="select-outline" aria-hidden="true">
         <path className="select-outline-under" />
         <path className="select-outline-dash" />
+      </svg>
+      <svg ref={handles} className="xform-box" aria-hidden="true">
+        <polygon className="xform-under" />
+        <polygon className="xform-line" />
+        {HANDLES.map(([h]) => (
+          <rect key={h} width="8" height="8" rx="1.5" />
+        ))}
       </svg>
     </div>
   );

@@ -47,6 +47,19 @@ export interface Stroke {
   mask?: boolean;
 }
 
+/** Pixels being moved (see floating.ts): drawn over their layer until they're put down. */
+export interface FloatingView {
+  /** The layer they float over; -1 when only the selection moves. */
+  readonly layerId: number;
+  /** Where they are: [a, b, c, d, e, f], from where they were lifted. */
+  readonly m: [number, number, number, number, number, number];
+  tile(idx: number): WebGLTexture | null;
+  /** Rechecks whether they can be drawn straight onto the screen. */
+  syncDirect(): void;
+  drawOnScreen(width: number, height: number): void;
+  dispose(): void;
+}
+
 let nextLayerId = 1;
 let nextDocId = 1;
 
@@ -88,6 +101,8 @@ export class Doc {
   selection: Selection | null = null;
   /** Bumps whenever the selection changes, for the outline on screen. */
   selectionRev = 0;
+  /** What the move tools are moving, if anything. */
+  floating: FloatingView | null = null;
 
   constructor(width: number, height: number, name: string) {
     this.width = width;
@@ -153,6 +168,8 @@ export class Doc {
 
   /** Frees everything: the document is being closed. */
   dispose(freeTexture: (t: WebGLTexture) => void) {
+    this.floating?.dispose();
+    this.floating = null;
     this.history.clear();
     this.selection?.release();
     this.selection = null;
