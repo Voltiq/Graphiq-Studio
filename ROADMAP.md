@@ -198,8 +198,8 @@ after letting go; OK takes 0.24–0.39 s and Repeat (`Ctrl+F`) 0.3 s. Blurs up t
 size; wider ones at a reduced size, which matches an exact Gaussian to within one level.
 
 ## v0.5 — Paint and retouch tools
-- [ ] Paint bucket (`F`): tolerance, contiguous / global (`Shift`), sample layer or image (`Ctrl`)
-- [ ] Gradient (`G`): linear, radial, angle, reflected, diamond, conical; editable stops; right drag reverses
+- [x] Paint bucket (`F`): tolerance, contiguous / global (`Shift`), sample layer or image (`Ctrl`)
+- [x] Gradient (`G`): linear, radial, angle, reflected, diamond, conical; editable stops; right drag reverses
 - [ ] Clone stamp (`L`, `Ctrl+click` source, aligned), Healing brush, Spot healing (content-aware patch
       from the surroundings), Patch, Red-eye
 - [ ] Recolor (`R`), Dodge / Burn / Sponge, Smudge, Blur / Sharpen brush
@@ -211,6 +211,11 @@ size; wider ones at a reduced size, which matches an exact Gaussian to within on
 - [ ] Shapes (`O` twice, `A` cycles shape): rectangle, rounded rectangle, ellipse, polygon, star, arrow, line
       (`O`) with caps; fill and stroke; editable shape layers
 - [ ] Pen tool: Bézier paths, convert to selection, stroke and fill paths, Paths panel
+
+**Measured for v0.5.0** (8000 × 6000, test build, real input, the PC as busy as for v0.4.2): dragging a
+gradient keeps a 7–8 ms median frame, p95 17–18 ms, after one slow first frame (up to 0.3 s) while the
+layer is copied for the preview; letting go makes the step in 0.29–0.37 s. A paint bucket click takes
+0.65 s, a global fill 0.83 s, most of it reading the layer back to find the area.
 
 ## v0.6 — Non-destructive editing
 - [ ] Layer groups (nesting, pass-through), lock pixels / position / all, colour labels

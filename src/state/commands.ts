@@ -292,6 +292,8 @@ export const TOOLS: ToolDef[] = [
   { id: "brush", label: "Paintbrush", icon: "brush", key: "B" },
   { id: "pencil", label: "Pencil", icon: "pencil", key: "P" },
   { id: "eraser", label: "Eraser", icon: "eraser", key: "E" },
+  { id: "paint-bucket", label: "Paint bucket", icon: "paint-bucket", key: "F" },
+  { id: "gradient", label: "Gradient", icon: "blend", key: "G" },
   { id: "picker", label: "Colour picker", icon: "pipette", key: "K" },
   { id: "pan", label: "Pan", icon: "hand", key: "H" },
   { id: "zoom", label: "Zoom", icon: "zoom-in", key: "Z" },

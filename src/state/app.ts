@@ -6,11 +6,12 @@
  * bumped.
  */
 
+import type { GradientKind, GradientStop } from "../engine/gradient";
 import { useSyncExternalStore } from "react";
 import type { Doc } from "../engine/document";
 import type { SelectMode } from "../engine/selection";
 
-export type ToolId = "move-pixels" | "move-selection" | "select-rect" | "select-lasso" | "select-ellipse" | "magic-wand" | "brush" | "pencil" | "eraser" | "picker" | "pan" | "zoom";
+export type ToolId = "move-pixels" | "move-selection" | "select-rect" | "select-lasso" | "select-ellipse" | "magic-wand" | "brush" | "pencil" | "eraser" | "paint-bucket" | "gradient" | "picker" | "pan" | "zoom";
 
 export const SELECT_TOOLS: ToolId[] = ["select-rect", "select-lasso", "select-ellipse", "magic-wand"];
 export const isSelectTool = (tool: ToolId) => SELECT_TOOLS.includes(tool);
@@ -32,6 +33,27 @@ export interface WandSettings {
   global: boolean;
   /** Look at the whole image instead of the active layer. */
   sampleImage: boolean;
+}
+
+export interface BucketSettings {
+  /** 0–1: how far a colour may be from the one clicked. */
+  tolerance: number;
+  /** Every matching pixel, not just the connected ones (Shift for one click). */
+  global: boolean;
+  /** Look at the whole image instead of the active layer (Ctrl for one click). */
+  sampleImage: boolean;
+  /** 0–1. */
+  opacity: number;
+}
+
+export interface GradientSettings {
+  kind: GradientKind;
+  stops: GradientStop[];
+  /** 0–1. */
+  opacity: number;
+  reverse: boolean;
+  /** Fades the layer out along the gradient instead of painting colours. */
+  transparency: boolean;
 }
 
 export interface Rgba {
@@ -74,6 +96,18 @@ export const DEFAULT_PREFS: Prefs = { theme: "dark", accent: "#6457f0", checkUpd
 
 const DEFAULT_BRUSH: BrushSettings = { size: 24, hardness: 0.8, opacity: 1, flow: 1, spacing: 0.12, smoothing: 0.2, pressureSize: true, pressureFlow: false };
 
+const DEFAULT_BUCKET: BucketSettings = { tolerance: 0.35, global: false, sampleImage: false, opacity: 1 };
+const DEFAULT_GRADIENT: GradientSettings = {
+  kind: "linear",
+  stops: [
+    { at: 0, color: "primary", alpha: 1 },
+    { at: 1, color: "secondary", alpha: 1 },
+  ],
+  opacity: 1,
+  reverse: false,
+  transparency: false,
+};
+
 function load<T extends object>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -93,6 +127,8 @@ const savedTools = load(TOOLS_KEY, {
   recent: [] as string[],
   select: { mode: "replace", antialias: true, lasso: "freehand" } as SelectSettings,
   wand: { tolerance: 0.35, global: false, sampleImage: false } as WandSettings,
+  bucket: DEFAULT_BUCKET,
+  gradient: DEFAULT_GRADIENT,
 });
 
 export const app = {
@@ -111,6 +147,8 @@ export const app = {
   pencil: { ...DEFAULT_BRUSH, ...savedTools.pencil },
   select: Object.assign({ mode: "replace", antialias: true, lasso: "freehand" } as SelectSettings, savedTools.select),
   wand: Object.assign({ tolerance: 0.35, global: false, sampleImage: false } as WandSettings, savedTools.wand),
+  bucket: { ...DEFAULT_BUCKET, ...savedTools.bucket },
+  gradient: { ...DEFAULT_GRADIENT, ...savedTools.gradient },
   /** Quick mask: the selection shows as a red tint and painting edits it. */
   quickMask: false,
   prefs: load(PREFS_KEY, DEFAULT_PREFS),
@@ -141,6 +179,8 @@ function persist() {
         recent: app.recentColors,
         select: app.select,
         wand: app.wand,
+        bucket: app.bucket,
+        gradient: app.gradient,
       }),
     );
   } catch {

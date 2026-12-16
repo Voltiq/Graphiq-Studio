@@ -97,7 +97,8 @@ export type FilterId =
   | "clouds"
   | "fractalNoise"
   | "vignette"
-  | "lensFlare";
+  | "lensFlare"
+  | "gradient";
 
 export interface FilterDef {
   id: FilterId;

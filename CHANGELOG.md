@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.0 — 2026-12-16
+
+The first paint tools of v0.5: the paint bucket and the gradient.
+
+### Added
+- **Paint bucket** (`F`): fills the area round a click that is close in colour to the pixel clicked, with
+  the primary colour (right click: the secondary), within the selection. Tolerance, opacity, global fill
+  (or `Shift`+click) and sampling the whole image instead of the layer (or `Ctrl`+click).
+- **Gradient** (`G`): drag a line to lay a gradient over the layer, previewed live while you drag. Linear,
+  radial, angle, reflected, diamond and conical; opacity; reverse (or drag with the right button);
+  transparency mode, which fades the layer out along the line instead of painting. `Shift` keeps the
+  line to steps of 15°, `Esc` drops it.
+- **Gradient editor**, from the colour strip in the option bar: presets, up to eight stops to add (click
+  the strip), move and remove (drag one down off the strip), each the primary colour, the secondary or a
+  fixed colour, with its own opacity. Stops that fade to transparent keep their colour on the way.
+
 ## 0.4.5 — 2026-12-16
 
 Render effects, under Effects → Render. This completes v0.4: filters and effects.

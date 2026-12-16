@@ -12,6 +12,7 @@ export type Dialog =
   | { kind: "settings"; section?: "general" | "updates" }
   | { kind: "shortcuts" }
   | { kind: "about" }
+  | { kind: "gradient" }
   | { kind: "refine"; docId: number; op: import("../engine/refine").RefineOp }
   | { kind: "color-range"; docId: number }
   | { kind: "adjust"; docId: number; id: import("../engine/adjust").AdjustId }

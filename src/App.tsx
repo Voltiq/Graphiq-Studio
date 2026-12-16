@@ -1,5 +1,6 @@
 import { RefineDialog } from "./components/RefineDialog";
 import { ColorRangeDialog } from "./components/ColorRangeDialog";
+import { GradientEditor } from "./components/GradientEditor";
 import { CurvesDialog } from "./components/CurvesDialog";
 import { LevelsDialog } from "./components/LevelsDialog";
 import { AdjustDialog } from "./components/AdjustDialog";
@@ -324,6 +325,9 @@ function DialogHost() {
         break;
       case "about":
         body = <AboutDialog />;
+        break;
+      case "gradient":
+        body = <GradientEditor />;
         break;
       case "color-range":
         body = doc ? <ColorRangeDialog doc={doc} /> : null;

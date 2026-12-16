@@ -14,6 +14,7 @@ import { dragTransform, floatFor, HANDLES, insideQuad, moveBox, nudge, type Xfor
 import { pointer } from "../state/pointer";
 import { selectCommands, selectEllipse, selectLasso, selectRect, selectWand } from "../state/select";
 import type { SelectMode } from "../engine/selection";
+import { bucketFill, GradientDrag } from "../state/fill";
 import { invalidate, onViewChange, setView, stepAnimation, takeInvalidation, targetView, viewport, zoomStep } from "../state/viewport";
 
 const CHECKER = {
@@ -28,7 +29,8 @@ type Drag =
   | { kind: "marquee"; shape: "rect" | "ellipse"; x0: number; y0: number; x1: number; y1: number; square: boolean; mode: SelectMode }
   | { kind: "lasso"; points: [number, number][]; mode: SelectMode }
   | { kind: "polygon"; points: [number, number][]; mode: SelectMode; hover: [number, number] | null }
-  | { kind: "xform"; op: XformOp; m0: Affine; box: Rect; start: [number, number]; float: Floating };
+  | { kind: "xform"; op: XformOp; m0: Affine; box: Rect; start: [number, number]; float: Floating }
+  | { kind: "gradient"; g: GradientDrag; end: [number, number] };
 
 /** Where a point on the move box is on screen, in device pixels. */
 function boxPoint(d: Doc, at: { box: Rect; m: Affine }, u: number, v: number): [number, number] {
@@ -96,6 +98,7 @@ export function Viewport({ doc }: { doc: Doc }) {
   const cursor = useRef<HTMLDivElement>(null);
   const outline = useRef<SVGSVGElement>(null);
   const handles = useRef<SVGSVGElement>(null);
+  const gradientLine = useRef<SVGSVGElement>(null);
   const drag = useRef<Drag | null>(null);
   const [glError, setGlError] = useState<string | null>(null);
 
@@ -314,6 +317,34 @@ export function Viewport({ doc }: { doc: Doc }) {
     });
   }
 
+  /** The gradient tool's line, while one is dragged. */
+  function drawGradientLine(d: Doc) {
+    const el = gradientLine.current;
+    const g = drag.current;
+    if (!el) return;
+    if (g?.kind !== "gradient" || !d.view) {
+      el.classList.remove("is-on");
+      return;
+    }
+    const k = 1 / viewport.dpr;
+    const v = d.view;
+    const at = (x: number, y: number) => [((v.x + x * v.zoom) * k).toFixed(1), ((v.y + y * v.zoom) * k).toFixed(1)];
+    const [x0, y0] = at(g.g.x0, g.g.y0);
+    const [x1, y1] = at(...g.end);
+    el.querySelectorAll("line").forEach((l) => {
+      l.setAttribute("x1", x0);
+      l.setAttribute("y1", y0);
+      l.setAttribute("x2", x1);
+      l.setAttribute("y2", y1);
+    });
+    const [c0, c1] = el.querySelectorAll("circle");
+    c0.setAttribute("cx", x0);
+    c0.setAttribute("cy", y0);
+    c1.setAttribute("cx", x1);
+    c1.setAttribute("cy", y1);
+    el.classList.add("is-on");
+  }
+
   function color(c: Rgba): [number, number, number, number] {
     return [c.r / 255, c.g / 255, c.b / 255, c.a];
   }
@@ -417,6 +448,19 @@ export function Viewport({ doc }: { doc: Doc }) {
       drag.current = { kind: "lasso", points: [[ix, iy]], mode: modeFor(e) };
       return;
     }
+    if (tool === "paint-bucket") {
+      // Shift fills matching colours everywhere; Ctrl looks at the whole image (or the layer, when the option is on).
+      bucketFill(d, ix, iy, secondary ? app.secondary : app.primary, { global: e.shiftKey || app.bucket.global, sampleImage: e.ctrlKey !== app.bucket.sampleImage });
+      return;
+    }
+    if (tool === "gradient") {
+      const g = GradientDrag.start(d, ix, iy, secondary);
+      if (!g) return;
+      capture();
+      drag.current = { kind: "gradient", g, end: [ix, iy] };
+      drawGradientLine(d);
+      return;
+    }
     const s = paintSettings(tool);
     const layer = d.active;
     if (!s || !layer) return;
@@ -479,6 +523,12 @@ export function Viewport({ doc }: { doc: Doc }) {
       setView(d, { zoom: d.view.zoom, x: g.vx + (e.clientX - g.x) * k, y: g.vy + (e.clientY - g.y) * k });
       return;
     }
+    if (g.kind === "gradient") {
+      const [ix, iy] = toImage(d.view, ...local(e));
+      g.end = g.g.moveTo(ix, iy, e.shiftKey, (3 * viewport.dpr) / d.view.zoom);
+      drawGradientLine(d);
+      return;
+    }
     if (g.kind === "polygon") {
       g.hover = toImage(d.view, ...local(e));
       drawOutline(d);
@@ -511,6 +561,9 @@ export function Viewport({ doc }: { doc: Doc }) {
     if (!g || !d) return;
     if (g.kind === "xform") {
       changed();
+    } else if (g.kind === "gradient") {
+      g.g.end();
+      drawGradientLine(d);
     } else if (g.kind === "paint") {
       g.session.end(g.label, g.icon);
       d.touch();
@@ -554,6 +607,14 @@ export function Viewport({ doc }: { doc: Doc }) {
         e.stopImmediatePropagation();
         return;
       }
+      if (g?.kind === "gradient" && e.key === "Escape") {
+        drag.current = null;
+        g.g.end(true);
+        if (d) drawGradientLine(d);
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
       if (g?.kind !== "polygon") return;
       if (e.key === "Enter") finishPolygon(true);
       else if (e.key === "Escape") finishPolygon(false);
@@ -570,9 +631,15 @@ export function Viewport({ doc }: { doc: Doc }) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
-  // A tool change or another document drops an open polygon.
+  // A tool change or another document drops an open polygon, or a gradient being drawn.
   useEffect(() => {
-    if (drag.current?.kind === "polygon") finishPolygon(false);
+    const g = drag.current;
+    if (g?.kind === "polygon") finishPolygon(false);
+    if (g?.kind === "gradient") {
+      drag.current = null;
+      g.g.end(true);
+      drawGradientLine(doc);
+    }
   }, [app.tool, doc]);
 
   // Another tool puts down what the move tools were moving; so does leaving the document.
@@ -640,6 +707,12 @@ export function Viewport({ doc }: { doc: Doc }) {
       <svg ref={outline} className="select-outline" aria-hidden="true">
         <path className="select-outline-under" />
         <path className="select-outline-dash" />
+      </svg>
+      <svg ref={gradientLine} className="gradient-line" aria-hidden="true">
+        <line className="gradient-line-under" />
+        <line className="gradient-line-over" />
+        <circle r="4" />
+        <circle r="4" />
       </svg>
       <svg ref={handles} className="xform-box" aria-hidden="true">
         <polygon className="xform-under" />

@@ -7,6 +7,9 @@ import { activeDoc, app, bump, isSelectTool, paintSettings, useApp } from "../st
 import { TOOLS } from "../state/commands";
 import { actualSize, fit, zoomStep } from "../state/viewport";
 import { settle } from "../state/editor";
+import { openDialog } from "../state/dialogs";
+import { GRADIENT_KINDS, type GradientKind } from "../engine/gradient";
+import { gradientCss, kindIcon } from "./GradientEditor";
 import { Button, IconButton } from "./ui/Button";
 import { Checkbox, NumberField, Segmented, Slider } from "./ui/Controls";
 
@@ -17,6 +20,15 @@ const MODES: { value: SelectMode; icon: typeof Square; label: string; keys: stri
   { value: "intersect", icon: SquaresIntersect, label: "Intersect", keys: "Alt + right click" },
   { value: "xor", icon: SquaresExclude, label: "Invert (xor)", keys: "Ctrl + right click" },
 ];
+
+const KIND_LABELS: Record<GradientKind, string> = {
+  linear: "Linear",
+  radial: "Radial",
+  angle: "Angle",
+  reflected: "Reflected",
+  diamond: "Diamond",
+  conical: "Conical",
+};
 
 function Opt({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -180,6 +192,78 @@ export function OptionBar() {
             {a.tool === "move-pixels"
               ? t("Drag to move, a handle to scale, outside the box to rotate. Shift keeps the ratio or steps by 15°, Ctrl+drag moves a copy.")
               : t("Moves the selection's outline, not the pixels. Drag a handle to scale, outside the box to rotate.")}
+          </span>
+        </>
+      )}
+
+      {a.tool === "paint-bucket" && (
+        <>
+          <Opt label={t("Tolerance")}>
+            <Slider
+              className="opt-slider"
+              label={t("Tolerance")}
+              value={Math.round(a.bucket.tolerance * 100)}
+              min={0}
+              max={100}
+              defaultValue={35}
+              format={(v) => `${v}%`}
+              onChange={(v) => ((app.bucket.tolerance = v / 100), bump())}
+            />
+            <output className="opt-value">{pct(a.bucket.tolerance)}</output>
+          </Opt>
+          <Opt label={t("Opacity")}>
+            <Slider className="opt-slider opt-slider-short" label={t("Opacity")} value={Math.round(a.bucket.opacity * 100)} min={1} max={100} defaultValue={100} format={(v) => `${v}%`} onChange={(v) => ((app.bucket.opacity = v / 100), bump())} />
+            <output className="opt-value">{pct(a.bucket.opacity)}</output>
+          </Opt>
+          <Checkbox checked={a.bucket.global} onChange={(v) => ((app.bucket.global = v), bump())}>
+            {t("Global")}
+          </Checkbox>
+          <Checkbox checked={a.bucket.sampleImage} onChange={(v) => ((app.bucket.sampleImage = v), bump())}>
+            {t("Sample image")}
+          </Checkbox>
+          <span className="opt-hint">{t("Right click fills with the secondary colour. Shift fills matching colours everywhere, Ctrl switches between the layer and the image.")}</span>
+        </>
+      )}
+
+      {a.tool === "gradient" && (
+        <>
+          <Opt label={t("Kind")}>
+            <Segmented
+              size="compact"
+              label={t("Gradient kind")}
+              value={a.gradient.kind}
+              onChange={(kind: GradientKind) => ((app.gradient = { ...app.gradient, kind }), bump())}
+              options={GRADIENT_KINDS.map((k) => ({
+                value: k,
+                label: <img className="grad-kind" src={kindIcon(k)} alt="" />,
+                tooltip: t(KIND_LABELS[k]),
+              }))}
+            />
+          </Opt>
+          <Opt label={t("Colours")}>
+            <button
+              type="button"
+              className="grad-chip"
+              style={{ ["--grad" as string]: gradientCss(a.gradient.stops) }}
+              aria-label={t("Edit the gradient")}
+              data-tooltip={t("Edit the gradient")}
+              onClick={() => openDialog({ kind: "gradient" })}
+            />
+          </Opt>
+          <Opt label={t("Opacity")}>
+            <Slider className="opt-slider opt-slider-short" label={t("Opacity")} value={Math.round(a.gradient.opacity * 100)} min={1} max={100} defaultValue={100} format={(v) => `${v}%`} onChange={(v) => ((app.gradient = { ...app.gradient, opacity: v / 100 }), bump())} />
+            <output className="opt-value">{pct(a.gradient.opacity)}</output>
+          </Opt>
+          <Checkbox checked={a.gradient.reverse} onChange={(v) => ((app.gradient = { ...app.gradient, reverse: v }), bump())}>
+            {t("Reverse")}
+          </Checkbox>
+          <Checkbox checked={a.gradient.transparency} onChange={(v) => ((app.gradient = { ...app.gradient, transparency: v }), bump())}>
+            {t("Transparency")}
+          </Checkbox>
+          <span className="opt-hint">
+            {a.gradient.transparency
+              ? t("Drag to fade the layer out along the line. Shift steps by 15°, Esc cancels.")
+              : t("Drag to draw. Right drag reverses, Shift steps by 15°, Esc cancels.")}
           </span>
         </>
       )}
