@@ -17,6 +17,7 @@ const GROUPS: ToolId[][][] = [
   [["select-rect", "select-ellipse"], ["select-lasso"], ["magic-wand"]],
   [["brush", "pencil"], ["eraser"], ["paint-bucket", "gradient"]],
   [["clone"], ["spot-heal", "heal", "patch", "red-eye"], ["recolor"], ["dodge", "burn", "sponge"], ["smudge", "blur-brush", "sharpen-brush"]],
+  [["text"]],
   [["picker"]],
   [["pan"], ["zoom"]],
 ];

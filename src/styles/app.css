@@ -2706,6 +2706,150 @@ button {
   stroke-linecap: round;
 }
 
+.viewport.tool-text {
+  cursor: text;
+}
+
+/* ----- Typing on the canvas ----- */
+
+.text-editor {
+  position: absolute;
+  z-index: 3;
+  box-sizing: content-box;
+  margin: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--accent);
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+  transform-origin: 0 0;
+  cursor: text;
+}
+.text-editor::selection {
+  background: color-mix(in srgb, var(--accent) 38%, transparent);
+}
+.text-frame {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  outline: 1px dashed color-mix(in srgb, var(--accent) 80%, transparent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* ----- Text tool options ----- */
+
+.text-opts {
+  display: flex;
+  align-items: center;
+  gap: var(--space-075);
+  min-width: 0;
+}
+.font-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-075);
+  width: 11rem;
+  height: 1.75rem;
+  padding: 0 var(--space-100);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--surface-sunken);
+  color: var(--text-1);
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: border-color 120ms ease;
+}
+.font-button:hover {
+  border-color: var(--line-2);
+}
+.font-button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.weight-select {
+  width: 8rem;
+}
+.font-pop {
+  display: flex;
+  flex-direction: column;
+  width: 17rem;
+  max-height: 26rem;
+}
+.font-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-075);
+  padding: var(--space-100);
+  border-bottom: 1px solid var(--line);
+  color: var(--text-3);
+}
+.font-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 0.8125rem;
+}
+.font-list {
+  overflow-y: auto;
+  padding: var(--space-050);
+}
+.font-item {
+  display: block;
+  width: 100%;
+  padding: 0.3rem var(--space-100);
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-1);
+  font-size: 1rem;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  /* Fonts load only for the names on screen. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1.9rem;
+}
+.font-item.is-active {
+  background: var(--wash-2);
+}
+.font-item.is-current {
+  color: var(--accent);
+}
+.font-empty {
+  padding: var(--space-150);
+  color: var(--text-3);
+  font-size: 0.8125rem;
+}
+
+.layer-thumb-wrap {
+  position: relative;
+}
+.layer-text-mark {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  display: grid;
+  place-items: center;
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 0 0 1.5px var(--surface-raised, var(--surface));
+}
+
 /* New image: room for the five background choices, side by side and evenly. */
 .modal.new-image-dialog {
   max-width: 460px;

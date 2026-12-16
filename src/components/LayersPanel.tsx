@@ -1,12 +1,13 @@
 import { useRef, useState } from "react";
-import { Copy, Eye, EyeOff, Merge, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Copy, Eye, EyeOff, Merge, Plus, SlidersHorizontal, Trash2, Type } from "lucide-react";
 import { BLEND_MODES, BLEND_NAMES, type BlendMode } from "../engine/blend";
 import { moveLayer, sealLastStep, setActive, setLayerProps, type Doc, type Layer } from "../engine/document";
 import { t } from "../lib/i18n";
 import { cx } from "../lib/utils";
-import { useApp } from "../state/app";
 import { openDialog } from "../state/dialogs";
-import { changed, layerCommands } from "../state/editor";
+import { changed, layerCommands, settle } from "../state/editor";
+import { beginText, TextSession } from "../state/text";
+import { app, bump, useApp } from "../state/app";
 import { Thumb } from "./Thumb";
 import { IconButton } from "./ui/Button";
 import { NumberField } from "./ui/Controls";
@@ -186,7 +187,9 @@ function LayerRow({
         onPress(e.clientY);
       }}
       onDoubleClick={(e) => {
-        if ((e.target as HTMLElement).closest(".layer-thumb")) openDialog({ kind: "layer-props", docId: doc.id, layerId: layer.id });
+        // A text layer's thumbnail edits its text; another's opens its properties.
+        if ((e.target as HTMLElement).closest(".layer-thumb-wrap") && layer.text) editTextLayer(doc, layer);
+        else if ((e.target as HTMLElement).closest(".layer-thumb")) openDialog({ kind: "layer-props", docId: doc.id, layerId: layer.id });
         else if (!(e.target as HTMLElement).closest("button")) onStartRename();
       }}
     >
@@ -205,6 +208,11 @@ function LayerRow({
       </button>
       <span className="layer-thumb-wrap">
         <Thumb doc={doc} layer={layer} rev={layer.rev} width={42} height={30} className="layer-thumb" />
+        {layer.text && (
+          <span className="layer-text-mark" data-tooltip={t("Text layer: double-click to edit")}>
+            <Type size={11} aria-hidden="true" />
+          </span>
+        )}
       </span>
       {renaming ? (
         <input
@@ -229,4 +237,12 @@ function LayerRow({
       {layer.opacity < 1 && <span className="layer-badge layer-badge-mono">{Math.round(layer.opacity * 100)}%</span>}
     </div>
   );
+}
+
+/** Switches to the text tool, editing a text layer. */
+function editTextLayer(doc: Doc, layer: Layer) {
+  settle(doc);
+  app.tool = "text";
+  beginText(TextSession.edit(doc, layer));
+  bump();
 }

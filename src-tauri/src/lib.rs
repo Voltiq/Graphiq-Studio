@@ -6,6 +6,7 @@
 
 mod clipboard;
 mod files;
+mod fonts;
 mod wintab;
 
 use tauri::{Emitter, Manager};
@@ -58,6 +59,7 @@ pub fn run() {
             clipboard::clipboard_read_shared,
             clipboard::clipboard_shared_begin,
             clipboard::clipboard_write_shared,
+            fonts::list_fonts,
             wintab::wintab_start,
             wintab::wintab_stop,
             wintab::wintab_focus,

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { StrokeSession } from "../engine/brush";
 import { getGpu } from "../engine/context";
-import { frames, type Doc } from "../engine/document";
+import { frames, type Doc, type Layer } from "../engine/document";
 import { drawView, processDirty, readPixel, visibleTiles } from "../engine/renderer";
 import { toImage, zoomAbout } from "../engine/view";
 import { t } from "../lib/i18n";
@@ -18,6 +18,9 @@ import { bucketFill, GradientDrag } from "../state/fill";
 import { insideSelection, PatchDrag, RetouchStroke, setSource, sourceMark } from "../state/retouch";
 import { SmudgeStroke } from "../state/smudge";
 import { penPressure, penTilt } from "../state/pen";
+import { beginText, textSession, textTool, TextSession } from "../state/text";
+import { hitsText, layoutText } from "../engine/text";
+import { TextEditor } from "./TextEditor";
 import { invalidate, onViewChange, setView, stepAnimation, takeInvalidation, targetView, viewport, zoomStep } from "../state/viewport";
 
 const CHECKER = {
@@ -35,7 +38,18 @@ type Drag =
   | { kind: "xform"; op: XformOp; m0: Affine; box: Rect; start: [number, number]; float: Floating }
   | { kind: "gradient"; g: GradientDrag; end: [number, number] }
   | { kind: "retouch"; r: RetouchStroke | SmudgeStroke }
-  | { kind: "patch"; p: PatchDrag };
+  | { kind: "patch"; p: PatchDrag }
+  | { kind: "text-move"; s: TextSession; start: [number, number]; x0: number; y0: number };
+
+/** The topmost shown text layer whose text is under an image point. */
+function textLayerAt(d: Doc, x: number, y: number): Layer | null {
+  const slack = (4 * viewport.dpr) / (d.view?.zoom ?? 1);
+  for (let i = d.layers.length - 1; i >= 0; i--) {
+    const l = d.layers[i];
+    if (l.visible && l.text && hitsText(l.text, x, y, slack)) return l;
+  }
+  return null;
+}
 
 /** Where a point on the move box is on screen, in device pixels. */
 function boxPoint(d: Doc, at: { box: Rect; m: Affine }, u: number, v: number): [number, number] {
@@ -518,6 +532,24 @@ export function Viewport({ doc }: { doc: Doc }) {
       } else drag.current = { kind: "lasso", points: [[ix, iy]], mode: modeFor(e) };
       return;
     }
+    if (tool === "text") {
+      if (secondary) return;
+      const cur = textSession();
+      // Ctrl+drag moves the text being typed.
+      if (cur && e.ctrlKey) {
+        capture();
+        drag.current = { kind: "text-move", s: cur, start: [ix, iy], x0: cur.spec.x, y0: cur.spec.y };
+        return;
+      }
+      e.preventDefault();
+      const hit = textLayerAt(d, ix, iy);
+      if (cur && hit === cur.layer) return;
+      // A click on text edits it; anywhere else starts new text with its first baseline at the click.
+      settle(d);
+      const style = { ...textTool.style, text: "Hg", x: 0, y: 0, color: [0, 0, 0, 1] as [number, number, number, number] };
+      beginText(hit ? TextSession.edit(d, hit) : TextSession.create(d, ix, iy - layoutText(style).baseline));
+      return;
+    }
     if (tool === "gradient") {
       const g = GradientDrag.start(d, ix, iy, secondary);
       if (!g) return;
@@ -592,6 +624,11 @@ export function Viewport({ doc }: { doc: Doc }) {
       drawOutline(d);
       return;
     }
+    if (g.kind === "text-move") {
+      const [ix, iy] = toImage(d.view, ...local(e));
+      g.s.update({ x: Math.round(g.x0 + ix - g.start[0]), y: Math.round(g.y0 + iy - g.start[1]) });
+      return;
+    }
     if (g.kind === "gradient") {
       const [ix, iy] = toImage(d.view, ...local(e));
       g.end = g.g.moveTo(ix, iy, e.shiftKey, (3 * viewport.dpr) / d.view.zoom);
@@ -639,6 +676,9 @@ export function Viewport({ doc }: { doc: Doc }) {
     } else if (g.kind === "patch") {
       g.p.end();
       drawOutline(d);
+    } else if (g.kind === "text-move") {
+      // Back to typing.
+      (host.current?.querySelector(".text-editor") as HTMLElement | null)?.focus({ preventScroll: true });
     } else if (g.kind === "paint") {
       g.session.end(g.label, g.icon);
       d.touch();
@@ -677,6 +717,8 @@ export function Viewport({ doc }: { doc: Doc }) {
           const step = e.ctrlKey ? 10 : 1;
           nudge(d, arrow[0] * step, arrow[1] * step);
         } else if (d.floating && (e.key === "Enter" || e.key === "Escape")) settle(d, e.key === "Escape");
+        // Text being typed (with the caret elsewhere): Esc or Enter puts it down.
+        else if (textSession() && (e.key === "Enter" || e.key === "Escape")) settle(d);
         else return;
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -802,6 +844,7 @@ export function Viewport({ doc }: { doc: Doc }) {
         <circle r="4" />
         <circle r="4" />
       </svg>
+      <TextEditor />
       <svg ref={handles} className="xform-box" aria-hidden="true">
         <polygon className="xform-under" />
         <polygon className="xform-line" />

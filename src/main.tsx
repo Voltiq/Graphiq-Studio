@@ -11,6 +11,8 @@ import "./styles/motion.css";
 
 // Tiles still to redraw in the open image: read by the performance tests, which drive the built app.
 (window as unknown as { graphiqPending: () => number }).graphiqPending = () => activeDoc()?.dirty.size ?? 0;
+// In development, the document for the console.
+if (import.meta.env.DEV) (window as unknown as { graphiqDoc: typeof activeDoc }).graphiqDoc = activeDoc;
 
 // Colour the page before the first render, so it never flashes the wrong theme.
 setPageTheme(resolveTheme(app.prefs.theme));

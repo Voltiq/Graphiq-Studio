@@ -17,6 +17,7 @@ import { toast } from "../lib/toast";
 import { activeDoc, app, bump } from "./app";
 import { ask } from "./dialogs";
 import { fit, invalidate } from "./viewport";
+import { settleText, textSession } from "./text";
 
 export function changed() {
   invalidate();
@@ -155,6 +156,8 @@ function moveInHistory(doc: Doc, move: () => unknown) {
  * document does this first.
  */
 export function settle(doc: Doc | null = activeDoc(), cancel = false) {
+  // Text being typed is put in the history first (and an undo takes it back as one step).
+  if (textSession()) settleText(cancel);
   const f = doc?.floating;
   if (!doc || !(f instanceof Floating)) return;
   if (cancel) f.cancel();
@@ -165,6 +168,8 @@ export function settle(doc: Doc | null = activeDoc(), cancel = false) {
 
 export function undo() {
   const doc = activeDoc();
+  // Undo while typing takes the text back as it was.
+  if (textSession()) return settle(doc, true);
   // Undo while moving takes the move back.
   if (doc?.floating) return settle(doc, true);
   if (doc) moveInHistory(doc, () => doc.history.undo());
@@ -242,7 +247,7 @@ export const layerCommands = {
 };
 
 function transformLayer(doc: Doc, layer: Layer, m: Affine, label: string) {
-  const moved: Layer = { ...layer, tiles: transformTiles(doc, layer, m, doc.cols, doc.rows), rev: layer.rev + 1 };
+  const moved: Layer = { ...layer, text: undefined, tiles: transformTiles(doc, layer, m, doc.cols, doc.rows), rev: layer.rev + 1 };
   const layers = doc.layers.map((l) => (l === layer ? moved : l));
   replaceLayers(doc, layers, doc.activeId === layer.id ? moved.id : doc.activeId, label, "flip-horizontal-2");
 }
@@ -252,7 +257,7 @@ function transformLayer(doc: Doc, layer: Layer, m: Affine, label: string) {
 function transformImage(doc: Doc, m: Affine, width: number, height: number, label: string, icon: string) {
   const cols = Math.ceil(width / 512);
   const rows = Math.ceil(height / 512);
-  const layers = doc.layers.map((l) => ({ ...l, tiles: transformTiles(doc, l, m, cols, rows), rev: l.rev + 1 }));
+  const layers = doc.layers.map((l) => ({ ...l, text: undefined, tiles: transformTiles(doc, l, m, cols, rows), rev: l.rev + 1 }));
   const resized = width !== doc.width || height !== doc.height;
   reshape(doc, width, height, layers, label, icon);
   if (resized) fit(doc, true);

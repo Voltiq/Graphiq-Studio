@@ -7,6 +7,7 @@
  * the interface only ever calls these functions.
  */
 
+import type { TextSpec } from "./text";
 import type { BlendMode } from "./blend";
 import { T } from "./context";
 import { History, type Step } from "./history";
@@ -24,6 +25,8 @@ export interface Layer {
   tiles: (Tile | null)[];
   /** Bumps whenever its pixels change (thumbnails watch it). */
   rev: number;
+  /** A text layer: what it says and how, drawn into its tiles. Other pixel changes drop it. */
+  text?: TextSpec;
 }
 
 export interface View {
@@ -237,6 +240,9 @@ function combine(label: string, icon: string, steps: Step[]): Step {
 
 /** Puts new tiles into a layer, as one undoable step. `changes` maps a tile index to its new tile (null clears it). */
 export function tilesStep(doc: Doc, layer: Layer, changes: Map<number, Tile | null>, label: string, icon: string): Step {
+  // New pixels make a text layer an ordinary one (and undoing makes it text again).
+  const text = layer.text;
+  layer.text = undefined;
   const swaps: [number, Tile | null, Tile | null][] = [];
   for (const [idx, after] of changes) {
     const before = layer.tiles[idx];
@@ -257,6 +263,7 @@ export function tilesStep(doc: Doc, layer: Layer, changes: Map<number, Tile | nu
       l.tiles[s[0]] = next;
       doc.dirty.add(s[0]);
     }
+    l.text = which === 1 ? text : undefined;
     l.rev++;
   };
   layer.rev++;

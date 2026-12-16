@@ -561,6 +561,38 @@ export function tilesFromImage(doc: Doc, source: TexImageSource | { data: Uint8A
   return tiles;
 }
 
+/**
+ * Tiles holding a picture placed with its top-left corner at (ox, oy) in the image (it may hang off the
+ * edges); tiles it doesn't reach stay null.
+ */
+export function tilesFromSource(doc: Doc, source: TexImageSource, sw: number, sh: number, ox: number, oy: number): (Tile | null)[] {
+  const { gl } = getGpu();
+  const tiles: (Tile | null)[] = new Array(doc.tileCount).fill(null);
+  const x0 = Math.max(0, ox);
+  const y0 = Math.max(0, oy);
+  const x1 = Math.min(doc.width, ox + sw);
+  const y1 = Math.min(doc.height, oy + sh);
+  if (x1 <= x0 || y1 <= y0) return tiles;
+  for (const idx of doc.tilesIn(x0, y0, x1, y1)) {
+    const r = doc.tileRect(idx);
+    // The part of this tile the picture covers.
+    const ax = Math.max(r.x, x0);
+    const ay = Math.max(r.y, y0);
+    const bx = Math.min(r.x + r.w, x1);
+    const by = Math.min(r.y + r.h, y1);
+    if (bx <= ax || by <= ay) continue;
+    const tex = blankTile();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, ax - ox);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, ay - oy);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, ax - r.x, ay - r.y, bx - ax, by - ay, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    tiles[idx] = new Tile(tex).retain();
+  }
+  gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+  gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+  return tiles;
+}
+
 /** A layer filled with one colour (straight RGBA, 0–255). */
 export function solidTiles(doc: Doc, rgba: [number, number, number, number]): (Tile | null)[] {
   const { gl } = getGpu();

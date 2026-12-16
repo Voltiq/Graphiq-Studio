@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.5 — 2026-12-16
+
+Text.
+
+### Added
+- **Text tool** (`T`): click to type on the canvas, in any font on this PC. The letters are drawn as
+  you type, with the caret, selection, undo while typing and the IME of a normal text box. Enter starts
+  a new line; Esc or Ctrl+Enter finishes, and the whole edit is one step in the history.
+- **Editable text layers**: click text with the Text tool (or double-click a text layer's thumbnail) to
+  change what it says or how it looks. Text layers are marked in the Layers panel, and their name
+  follows their text unless you rename them.
+- Text options: font (a searchable list, each name in its own font), weight, size, bold, italic,
+  alignment, tracking and leading. The colour is the primary colour, and choosing a colour while typing
+  recolours the text. Ctrl+drag moves the text while you type.
+- Painting, filters or anything else that changes a text layer's pixels makes it an ordinary layer (undo
+  makes it text again).
+
 ## 0.5.4 — 2026-12-16
 
 The pen: Wintab, a pressure curve and tilt.
