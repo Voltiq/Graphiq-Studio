@@ -522,6 +522,35 @@ export function fillSelection(doc: Doc, layer: Layer, mode: 1 | 2, color: [numbe
   return out;
 }
 
+/**
+ * Paints `color` into a layer through a coverage mask (red = coverage, FULL = all of a tile), within
+ * the selection if there is one. Takes the mask's textures; returns the tiles changed.
+ */
+export function fillMask(doc: Doc, layer: Layer, mask: (WebGLTexture | null | typeof FULL)[], color: [number, number, number, number]): Map<number, Tile | null> {
+  const { gl } = getGpu();
+  const stroke: Stroke = { layerId: layer.id, mode: 1, color, opacity: 1, tiles: new Map() };
+  const sel = doc.selection;
+  mask.forEach((m, idx) => {
+    if (!m) return;
+    if (sel && !sel.tiles[idx]) {
+      if (m !== FULL) giveMaskTexture(m);
+      return;
+    }
+    let tex = m;
+    if (tex === FULL) {
+      tex = takeMaskTexture();
+      bindTarget(gl, tex, T, T);
+      gl.clearColor(1, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    stroke.tiles.set(idx, tex);
+  });
+  const out = bakeStroke(doc, stroke);
+  for (const idx of stroke.tiles.keys()) doc.dirty.add(idx);
+  releaseStroke(stroke);
+  return out;
+}
+
 export function releaseStroke(stroke: Stroke) {
   for (const t of stroke.tiles.values()) (stroke.rgba ? giveTileTexture : giveMaskTexture)(t);
   stroke.tiles.clear();

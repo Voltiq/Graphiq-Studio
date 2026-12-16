@@ -145,7 +145,7 @@ export const selectCommands = {
       const m: [number, number, number, number, number, number] = [1, 0, 0, 1, -b.x, -b.y];
       const layers = doc.layers.map((l) => ({ ...l, text: undefined, shape: undefined, tiles: transformTiles(doc, l, m, cols, rows), rev: l.rev + 1 }));
       remember(doc);
-      reshape(doc, b.w, b.h, layers, t("Crop to selection"), "crop");
+      reshape(doc, b.w, b.h, layers, t("Crop to selection"), "crop", null, m);
       fit(doc, true);
       done();
     }),

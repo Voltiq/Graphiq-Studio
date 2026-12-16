@@ -197,7 +197,7 @@ mask or shadows / highlights slider keeps a 7 ms median frame (p95 16–23 ms) a
 after letting go; OK takes 0.24–0.39 s and Repeat (`Ctrl+F`) 0.3 s. Blurs up to a radius of 12 px run at full
 size; wider ones at a reduced size, which matches an exact Gaussian to within one level.
 
-## v0.5 — Paint and retouch tools
+## v0.5 — Paint and retouch tools ✓
 - [x] Paint bucket (`F`): tolerance, contiguous / global (`Shift`), sample layer or image (`Ctrl`)
 - [x] Gradient (`G`): linear, radial, angle, reflected, diamond, conical; editable stops; right drag reverses
 - [x] Clone stamp (`L`, `Ctrl+click` source, aligned), Healing brush, Spot healing (content-aware patch
@@ -210,7 +210,11 @@ size; wider ones at a reduced size, which matches an exact Gaussian to within on
       on-canvas editing
 - [x] Shapes (`O` twice, `A` cycles shape): rectangle, rounded rectangle, ellipse, polygon, star, arrow, line
       (`O`) with caps; fill and stroke; editable shape layers
-- [ ] Pen tool: Bézier paths, convert to selection, stroke and fill paths, Paths panel
+- [x] Pen tool: Bézier paths, convert to selection, stroke and fill paths, Paths panel
+
+**Measured for v0.5.7** (8000 × 6000): dragging an anchor or a handle keeps frames at 7 ms (median; p95 9).
+For a curved path round most of the image, Fill path takes 0.18 s, Stroke path with a 24 px brush 0.06 s and
+Path to selection 0.04 s.
 
 **Measured for v0.5.6** (8000 × 6000): dragging out a star across most of the image keeps frames at 7 ms
 (median; p95 15); resizing or moving it afterwards at 7 ms (median; p95 34–38, the cost of compositing the

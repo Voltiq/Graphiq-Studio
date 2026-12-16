@@ -11,6 +11,7 @@ import { ChevronDown } from "lucide-react";
 import { BrushSettingsPopover, TipThumb } from "./BrushSettings";
 import { TextOptions } from "./TextOptions";
 import { ShapeOptions } from "./ShapeOptions";
+import { PenOptions } from "./PenOptions";
 import { cx } from "../lib/utils";
 import type { Doc } from "../engine/document";
 import { settle } from "../state/editor";
@@ -438,6 +439,7 @@ export function OptionBar() {
 
       {a.tool === "text" && <TextOptions />}
       {(a.tool === "shape" || a.tool === "line") && <ShapeOptions line={a.tool === "line"} />}
+      {a.tool === "pen" && <PenOptions />}
 
       {a.tool === "picker" && (
         <span className="opt-hint">{t("Left click picks the primary colour, right click the secondary. Hold Ctrl to pick from the whole image instead of the layer.")}</span>

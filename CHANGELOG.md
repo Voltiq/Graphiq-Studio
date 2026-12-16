@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.7 — 2026-12-16
+
+The pen tool and paths. This completes v0.5.
+
+### Added
+- **Pen tool** (`P` after the Pencil): click for corners and drag for curves (Shift keeps to 45°, Alt
+  pulls one handle only). Click the first anchor to close a path; Enter or Esc leaves it open, and a
+  click on either end of an open path carries on from it.
+- Editing paths with the pen: drag anchors and handles (handles of a smooth anchor stay in line; Alt
+  breaks them), Ctrl+drag moves an anchor, a handle or a whole subpath, a click on the path adds an
+  anchor without changing its shape, Alt+click makes an anchor a corner (Alt+drag gives it new
+  handles), and Delete removes the anchor last touched.
+- **Paths** (a tab beside History, shown when you pick the Pen): new, rename (double-click), delete, and
+  click empty space to put the path away. Each path has a thumbnail.
+- **Path to selection** (Ctrl+Enter, also in the Select menu), **Fill path** with the primary colour
+  and **Stroke path** with the paintbrush (Edit menu, the Paths panel and the option bar). Stroke path
+  can simulate pressure, thinning the stroke towards its ends. Fill and stroke stay within the
+  selection.
+- Paths follow the image when it's cropped, rotated or flipped, and every change to a path is a step in
+  the history.
+
 ## 0.5.6 — 2026-12-16
 
 Shapes.

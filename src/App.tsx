@@ -16,6 +16,7 @@ import { ExportDialog, LayerPropertiesDialog, NewImageDialog, QuestionDialog, Sh
 import { BrushPanel } from "./components/BrushPanel";
 import { applyPenInput, penFocus } from "./state/pen";
 import { nextShapeKind } from "./state/shapes";
+import { penKey } from "./state/paths";
 import { HistogramPanel } from "./components/HistogramPanel";
 import { HistoryPanel } from "./components/HistoryPanel";
 import { LayersPanel } from "./components/LayersPanel";
@@ -94,6 +95,11 @@ function useGlobalKeys(openPalette: () => void) {
         return;
       }
 
+      // The pen tool's own keys: Enter and Esc finish a path, Delete and Backspace remove an anchor.
+      if (app.tool === "pen" && penKey(combo)) {
+        e.preventDefault();
+        return;
+      }
       const cmd = map().get(combo);
       if (cmd) {
         e.preventDefault();

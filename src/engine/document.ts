@@ -9,6 +9,8 @@
 
 import type { TextSpec } from "./text";
 import type { ShapeSpec } from "./shapes";
+import { transformPath, type VectorPath } from "./paths";
+import type { Affine } from "./xform";
 import type { BlendMode } from "./blend";
 import { T } from "./context";
 import { History, type Step } from "./history";
@@ -122,6 +124,9 @@ export class Doc {
   stroke: Stroke | null = null;
   /** What's selected; null means nothing is, and tools work on the whole layer. */
   selection: Selection | null = null;
+  /** The pen tool's paths, and which one is shown and drawn into (null: none). */
+  paths: VectorPath[] = [];
+  pathId: number | null = null;
   /** Bumps whenever the selection changes, for the outline on screen. */
   selectionRev = 0;
   /** What the move tools are moving, if anything. */
@@ -458,9 +463,10 @@ export function selectionStep(doc: Doc, after: Selection | null, label: string, 
  * Resizes the canvas (keeping the grid) with every layer replaced, as one step: rotate, crop, canvas size.
  * The selection becomes `selection` (by default none: its pixels no longer line up).
  */
-export function reshape(doc: Doc, width: number, height: number, layers: Layer[], label: string, icon: string, selection: Selection | null = null) {
-  const before = { w: doc.width, h: doc.height, layers: doc.layers, active: doc.activeId, sel: doc.selection };
-  const after = { w: width, h: height, layers, active: doc.activeId, sel: selection };
+export function reshape(doc: Doc, width: number, height: number, layers: Layer[], label: string, icon: string, selection: Selection | null = null, m: Affine | null = null) {
+  const before = { w: doc.width, h: doc.height, layers: doc.layers, active: doc.activeId, sel: doc.selection, paths: doc.paths };
+  // The paths go where the pixels go.
+  const after = { w: width, h: height, layers, active: doc.activeId, sel: selection, paths: m ? doc.paths.map((p) => transformPath(p, m)) : doc.paths };
   before.sel?.retain();
   after.sel?.retain();
   const put = (s: typeof before) => {
@@ -470,6 +476,7 @@ export function reshape(doc: Doc, width: number, height: number, layers: Layer[]
     doc.rows = Math.ceil(s.h / T);
     doc.layers = s.layers;
     doc.activeId = s.active;
+    doc.paths = s.paths;
     putSelection(doc, s.sel);
     resizeComposite(doc);
   };
@@ -485,6 +492,26 @@ export function reshape(doc: Doc, width: number, height: number, layers: Layer[]
       after.sel?.release();
     },
   });
+}
+
+export interface PathsState {
+  paths: VectorPath[];
+  id: number | null;
+}
+
+export const pathsState = (doc: Doc): PathsState => ({ paths: doc.paths, id: doc.pathId });
+
+/** A change to the paths, from `before` to what the document has now, as one step. */
+export function pathsStep(doc: Doc, before: PathsState, label: string, icon = "pen-tool") {
+  const after = pathsState(doc);
+  if (before.paths === after.paths && before.id === after.id) return;
+  const put = (s: PathsState) => {
+    doc.paths = s.paths;
+    doc.pathId = s.id;
+    doc.touch();
+  };
+  put(after);
+  commit(doc, { label, icon, undo: () => put(before), redo: () => put(after), dispose: () => {} });
 }
 
 /** Composite textures for the current grid; old ones are freed by the renderer. */

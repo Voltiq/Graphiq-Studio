@@ -6,6 +6,7 @@
  */
 
 import { liveSession } from "./live";
+import { hasPath, pathCommands } from "./paths";
 import { defineTipFromSelection } from "./brushes";
 import { t } from "../lib/i18n";
 import { IN_TAURI, pickImages } from "../lib/api";
@@ -143,6 +144,11 @@ function commandList(): Command[] {
       },
     },
     { id: "select.reselect", label: t("Reselect"), keys: ["Ctrl+Shift+J"], enabled: sel.canReselect, run: sel.reselect },
+    { id: "path.toSelection", label: t("Path to selection"), icon: "square-dashed", keys: ["Ctrl+Enter"], enabled: hasPath, run: () => pathCommands.toSelection() },
+    { id: "path.fill", label: t("Fill path"), icon: "paint-bucket", enabled: hasPath, run: pathCommands.fill },
+    { id: "path.stroke", label: t("Stroke path"), icon: "brush", enabled: hasPath, run: pathCommands.stroke },
+    { id: "path.new", label: t("New path"), icon: "pen-tool", enabled: hasDoc, run: pathCommands.newPath },
+    { id: "path.delete", label: t("Delete path"), icon: "trash-2", enabled: hasPath, run: pathCommands.deletePath },
 
     // View
     { id: "view.zoomIn", label: t("Zoom in"), icon: "zoom-in", keys: ["Ctrl+=", "Ctrl++", "Ctrl+Shift++", "Ctrl+Shift+=", "Ctrl+NumpadAdd"], enabled: hasDoc, run: () => zoomStep(doc(), 1) },
@@ -249,11 +255,11 @@ export type MenuEntry = string | { label: string; icon: string; items: MenuEntry
 /** The menu bar: each menu lists command ids, "-" is a separator. */
 export const MENUS: { id: string; label: string; items: MenuEntry[] }[] = [
   { id: "file", label: "File", items: ["file.new", "file.open", "-", "file.export", "file.exportAs", "-", "file.close", "file.quit"] },
-  { id: "edit", label: "Edit", items: ["edit.undo", "edit.redo", "-", "edit.cut", "edit.copy", "edit.copyMerged", "edit.paste", "edit.pasteLayer", "edit.pasteImage", "-", "edit.erase", "edit.fill", "-", "edit.defineTip", "-", "color.swap", "-", "edit.settings"] },
+  { id: "edit", label: "Edit", items: ["edit.undo", "edit.redo", "-", "edit.cut", "edit.copy", "edit.copyMerged", "edit.paste", "edit.pasteLayer", "edit.pasteImage", "-", "edit.erase", "edit.fill", "-", "path.fill", "path.stroke", "-", "edit.defineTip", "-", "color.swap", "-", "edit.settings"] },
   {
     id: "select",
     label: "Select",
-    items: ["select.all", "select.none", "select.invert", "select.reselect", "-", "select.quickMask", "select.colorRange", "-", "select.feather", "select.smooth", "select.expand", "select.contract", "select.border"],
+    items: ["select.all", "select.none", "select.invert", "select.reselect", "-", "path.toSelection", "-", "select.quickMask", "select.colorRange", "-", "select.feather", "select.smooth", "select.expand", "select.contract", "select.border"],
   },
   { id: "view", label: "View", items: ["view.zoomIn", "view.zoomOut", "view.fit", "view.actual", "view.zoomSelection", "-", "view.nextTab", "view.prevTab"] },
   { id: "image", label: "Image", items: ["image.crop", "-", "image.rotateCw", "image.rotateCcw", "image.rotate180", "-", "image.flipH", "image.flipV", "-", "image.flatten"] },
@@ -295,6 +301,7 @@ export const TOOLS: ToolDef[] = [
   { id: "magic-wand", label: "Magic wand", icon: "wand-sparkles", key: "S" },
   { id: "brush", label: "Paintbrush", icon: "brush", key: "B" },
   { id: "pencil", label: "Pencil", icon: "pencil", key: "P" },
+  { id: "pen", label: "Pen", icon: "pen-tool", key: "P" },
   { id: "eraser", label: "Eraser", icon: "eraser", key: "E" },
   { id: "paint-bucket", label: "Paint bucket", icon: "paint-bucket", key: "F" },
   { id: "gradient", label: "Gradient", icon: "blend", key: "G" },

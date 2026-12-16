@@ -24,6 +24,8 @@ import { liveSession } from "../state/live";
 import { beginShape, shapeSession, ShapeSession, shapeTool } from "../state/shapes";
 import { dragBox, hitsShape, normBox, withBox } from "../engine/shapes";
 import { hitsText, layoutText } from "../engine/text";
+import { hitNode, hitSegment, svgPath } from "../engine/paths";
+import { activePath, pen, PenDrag, showsHandles, stopDrawing } from "../state/paths";
 import { TextEditor } from "./TextEditor";
 import { invalidate, onViewChange, setView, stepAnimation, takeInvalidation, targetView, viewport, zoomStep } from "../state/viewport";
 
@@ -46,7 +48,19 @@ type Drag =
   | { kind: "text-move"; s: TextSession; start: [number, number]; x0: number; y0: number }
   | { kind: "shape-draw"; s: ShapeSession; x0: number; y0: number }
   | { kind: "shape-edit"; s: ShapeSession; op: XformOp; box: Rect; start: [number, number] }
-  | { kind: "line-end"; s: ShapeSession; end: 0 | 1 };
+  | { kind: "line-end"; s: ShapeSession; end: 0 | 1 }
+  | { kind: "pen"; p: PenDrag };
+
+const penMods = (e: { shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean }) => ({ shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey });
+
+/** A number for each array of paths, so the overlay redraws only when they change. */
+const pathIds = new WeakMap<object, number>();
+let pathIdNext = 0;
+const idOf = (o: object) => {
+  let id = pathIds.get(o);
+  if (id === undefined) pathIds.set(o, (id = ++pathIdNext));
+  return id;
+};
 
 /** The topmost shown shape layer under an image point. */
 function shapeLayerAt(d: Doc, x: number, y: number): Layer | null {
@@ -158,6 +172,8 @@ export function Viewport({ doc }: { doc: Doc }) {
   const cursor = useRef<HTMLDivElement>(null);
   const outline = useRef<SVGSVGElement>(null);
   const handles = useRef<SVGSVGElement>(null);
+  const pathSvg = useRef<SVGSVGElement>(null);
+  const pathKey = useRef("");
   const gradientLine = useRef<SVGSVGElement>(null);
   const source = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -254,7 +270,10 @@ export function Viewport({ doc }: { doc: Doc }) {
     const frameAndHandles = (now: number) => {
       frame(now);
       const d = activeDoc();
-      if (d) drawHandles(d);
+      if (d) {
+        drawHandles(d);
+        drawPaths(d);
+      }
     };
     frames.wake = () => {
       idle = 0;
@@ -382,6 +401,76 @@ export function Viewport({ doc }: { doc: Doc }) {
 
   /** The move tools' box and handles over the canvas, when one of them is in use. */
   const handlesKey = useRef("");
+  /** What the pen would do here, for its cursor. */
+  function penCursor(d: Doc, x: number, y: number, e: { shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean }): string {
+    const p = activePath(d);
+    if (!p) return "";
+    const r = (6 * viewport.dpr) / d.view!.zoom;
+    const drawing = pen.drawing?.doc === d ? pen.drawing : null;
+    const hit = hitNode(p, x, y, r, (s, n) => showsHandles(d, s, n) || (drawing?.sub === s && n === (p.subs[s]?.nodes.length ?? 0) - 1));
+    if (hit) {
+      if (drawing && hit.sub === drawing.sub && hit.node === 0 && hit.part === "anchor") return "close";
+      if (e.altKey && hit.part === "anchor" && !(e.ctrlKey || e.metaKey)) return "convert";
+      return "move";
+    }
+    if (e.ctrlKey || e.metaKey) return hitSegment(p, x, y, r) ? "move" : "";
+    if (!drawing && hitSegment(p, x, y, r)) return "add";
+    return "";
+  }
+
+  /** The active path over the canvas; with the pen, its anchors, handles and the next segment too. */
+  function drawPaths(d: Doc) {
+    const el = pathSvg.current;
+    const v = d.view;
+    if (!el) return;
+    const p = activePath(d);
+    const tool = app.tool;
+    const key = p && v ? `${d.id}|${idOf(d.paths)}|${d.pathId}|${v.x},${v.y},${v.zoom}|${tool}|${pen.rev}|${viewport.dpr}` : "";
+    if (key === pathKey.current) return;
+    pathKey.current = key;
+    if (!p || !v) {
+      el.classList.remove("is-on");
+      return;
+    }
+    el.classList.add("is-on");
+    const k = 1 / viewport.dpr;
+    const m: Affine = [v.zoom * k, 0, 0, v.zoom * k, Math.round(v.x) * k, Math.round(v.y) * k];
+    const [under, line, rubber, marks] = Array.from(el.children) as SVGElement[];
+    const dp = svgPath(p, m);
+    under.setAttribute("d", dp);
+    line.setAttribute("d", dp);
+    const editing = tool === "pen";
+    const drawing = editing && pen.drawing?.doc === d && p.subs[pen.drawing.sub] && !p.subs[pen.drawing.sub].closed ? pen.drawing : null;
+    const last = drawing ? p.subs[drawing.sub].nodes[p.subs[drawing.sub].nodes.length - 1] : null;
+    const s = (x: number, y: number) => applyAffine(m, x, y).map((q) => q.toFixed(1)).join(" ");
+    rubber.setAttribute("d", last && pen.hover ? `M${s(last.x, last.y)}C${s(last.ox, last.oy)} ${s(pen.hover[0], pen.hover[1])} ${s(pen.hover[0], pen.hover[1])}` : "");
+    if (!editing) {
+      marks.innerHTML = "";
+      return;
+    }
+    let html = "";
+    let anchors = "";
+    p.subs.forEach((sub, si) =>
+      sub.nodes.forEach((n, ni) => {
+        const [ax, ay] = applyAffine(m, n.x, n.y);
+        const shown = showsHandles(d, si, ni) || (drawing?.sub === si && ni === sub.nodes.length - 1);
+        if (shown) {
+          for (const [hx, hy, has] of [
+            [n.ix, n.iy, n.ix !== n.x || n.iy !== n.y],
+            [n.ox, n.oy, n.ox !== n.x || n.oy !== n.y],
+          ] as [number, number, boolean][]) {
+            if (!has) continue;
+            const [qx, qy] = applyAffine(m, hx, hy);
+            html += `<line x1="${ax.toFixed(1)}" y1="${ay.toFixed(1)}" x2="${qx.toFixed(1)}" y2="${qy.toFixed(1)}"/><circle cx="${qx.toFixed(1)}" cy="${qy.toFixed(1)}" r="3.5"/>`;
+          }
+        }
+        const sel = pen.selected?.doc === d && pen.selected.sub === si && pen.selected.node === ni;
+        anchors += `<rect class="${sel ? "is-selected" : ""}" x="${(ax - 3.5).toFixed(1)}" y="${(ay - 3.5).toFixed(1)}" width="7" height="7"/>`;
+      }),
+    );
+    marks.innerHTML = html + anchors;
+  }
+
   function drawHandles(d: Doc) {
     const el = handles.current;
     if (!el) return;
@@ -597,6 +686,13 @@ export function Viewport({ doc }: { doc: Doc }) {
       } else drag.current = { kind: "lasso", points: [[ix, iy]], mode: modeFor(e) };
       return;
     }
+    if (tool === "pen") {
+      if (secondary) return;
+      e.preventDefault();
+      capture();
+      drag.current = { kind: "pen", p: PenDrag.down(d, ix, iy, (6 * viewport.dpr) / d.view.zoom, penMods(e)) };
+      return;
+    }
     if (tool === "shape" || tool === "line") {
       if (secondary) return;
       const cur = shapeSession();
@@ -720,6 +816,17 @@ export function Viewport({ doc }: { doc: Doc }) {
       const onLine = s?.spec.kind === "line" && (lineEndAt(d, sx, sy) !== null || hitsShape(s.spec, ...toImage(d.view, sx, sy), (4 * viewport.dpr) / d.view.zoom));
       host.current!.dataset.xf = onLine ? "move" : c === "rotate" ? "" : c;
     }
+    if (!g && app.tool === "pen") {
+      const [ix, iy] = toImage(d.view, ...local(e));
+      pen.hover = [ix, iy];
+      pen.rev++;
+      host.current!.dataset.pen = penCursor(d, ix, iy, e);
+      invalidate();
+    }
+    if (g?.kind === "pen") {
+      g.p.move(...toImage(d.view, ...local(e)), penMods(e));
+      return;
+    }
     if (!g) return;
     if (g.kind === "xform") {
       const now = toImage(d.view, ...local(e));
@@ -818,6 +925,8 @@ export function Viewport({ doc }: { doc: Doc }) {
       drawOutline(d);
     } else if (g.kind === "shape-draw" || g.kind === "shape-edit" || g.kind === "line-end") {
       g.s.finish();
+    } else if (g.kind === "pen") {
+      g.p.up();
     } else if (g.kind === "text-move") {
       // Back to typing.
       (host.current?.querySelector(".text-editor") as HTMLElement | null)?.focus({ preventScroll: true });
@@ -921,6 +1030,9 @@ export function Viewport({ doc }: { doc: Doc }) {
     const s = shapeSession();
     if (s && (s.doc !== doc || (app.tool !== "shape" && app.tool !== "line"))) settle(s.doc);
     if (host.current && !isMoveTool(app.tool)) host.current.dataset.xf = "";
+    // Leaving the pen (or the document) ends the path being drawn.
+    if (app.tool !== "pen" || pen.drawing?.doc !== doc) stopDrawing();
+    if (host.current && app.tool !== "pen") host.current.dataset.pen = "";
     drawHandles(doc);
   }, [app.tool, doc]);
 
@@ -973,6 +1085,11 @@ export function Viewport({ doc }: { doc: Doc }) {
       onPointerLeave={() => {
         if (cursor.current) cursor.current.style.display = "none";
         pointer.set(0, 0, false);
+        if (pen.hover) {
+          pen.hover = null;
+          pen.rev++;
+          invalidate();
+        }
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -990,6 +1107,12 @@ export function Viewport({ doc }: { doc: Doc }) {
         <circle r="4" />
       </svg>
       <TextEditor />
+      <svg ref={pathSvg} className="path-overlay" aria-hidden="true">
+        <path className="path-under" />
+        <path className="path-line" />
+        <path className="path-rubber" />
+        <g className="path-marks" />
+      </svg>
       <svg ref={handles} className="xform-box" aria-hidden="true">
         <polygon className="xform-under" />
         <polygon className="xform-line" />

@@ -181,6 +181,12 @@ export class StrokeSession {
     });
   }
 
+  /** Lifts the brush and puts it down at the next point, without a line between (a path's next part). */
+  lift() {
+    this.finish();
+    this.path = new DabPath(this.settings);
+  }
+
   /** Lays the last dabs (smoothing catches up with the pointer); `end` does this too. */
   finish() {
     this.draw(this.path.finish(this.lastPoint.x, this.lastPoint.y, this.lastPoint.p));

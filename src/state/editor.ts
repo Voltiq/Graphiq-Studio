@@ -259,7 +259,7 @@ function transformImage(doc: Doc, m: Affine, width: number, height: number, labe
   const rows = Math.ceil(height / 512);
   const layers = doc.layers.map((l) => ({ ...l, text: undefined, shape: undefined, tiles: transformTiles(doc, l, m, cols, rows), rev: l.rev + 1 }));
   const resized = width !== doc.width || height !== doc.height;
-  reshape(doc, width, height, layers, label, icon);
+  reshape(doc, width, height, layers, label, icon, null, m);
   if (resized) fit(doc, true);
 }
 
