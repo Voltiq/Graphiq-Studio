@@ -4,11 +4,13 @@
  * inside the selection when there is one.
  */
 
-import { ADJUSTMENTS, adjustTiles, defaults, isIdentity, type AdjustDef, type AdjustId, type Params } from "../engine/adjust";
+import { ADJUST, ADJUSTMENTS, adjustTiles, defaults, isIdentity, type AdjustDef, type AdjustId, type ColourContext, type Params } from "../engine/adjust";
+import { layerHistogram } from "../engine/histogram";
+import { autoColour, autoContrast, autoLevels, levelsLut, neutralLevels, type Histogram, type Levels } from "../engine/tone";
 import { commit, tilesStep } from "../engine/document";
 import type { Lut } from "../engine/tone";
 import { t } from "../lib/i18n";
-import { activeDoc } from "./app";
+import { activeDoc, app } from "./app";
 import { openDialog } from "./dialogs";
 import { afterEdit, changed, settle } from "./editor";
 
@@ -16,13 +18,13 @@ import { afterEdit, changed, settle } from "./editor";
 export const lastParams: Partial<Record<AdjustId, Params>> = {};
 
 /** Adjusts the active layer of the active document as one history step. */
-export function applyAdjustment(d: AdjustDef, params: Params = defaults(d), lut?: Lut | null) {
+export function applyAdjustment(d: AdjustDef, params: Params = defaults(d), lut?: Lut | null, name = d.name, icon = d.icon) {
   const doc = activeDoc();
   const layer = doc?.active;
   // Values that change nothing make no history step.
   if (!doc || !layer || isIdentity(d, params, lut)) return;
   const changes = adjustTiles(doc, layer, d, params, lut);
-  if (changes.size) commit(doc, tilesStep(doc, layer, changes, t(d.name), d.icon));
+  if (changes.size) commit(doc, tilesStep(doc, layer, changes, t(name), icon));
   afterEdit();
   changed();
 }
@@ -49,6 +51,9 @@ export const ADJUST_MENU: (AdjustId | "-")[] = [
   "photoFilter",
   "selectiveColor",
   "-",
+  "gradientMap",
+  "shadowsHighlights",
+  "-",
   "blackWhite",
   "sepia",
   "invert",
@@ -57,5 +62,31 @@ export const ADJUST_MENU: (AdjustId | "-")[] = [
   "posterize",
   "threshold",
 ];
+
+/** The colours adjustments may use: the primary and secondary colours. */
+export function colourContext(): ColourContext {
+  const c = (x: { r: number; g: number; b: number }): [number, number, number] => [x.r, x.g, x.b];
+  return { primary: c(app.primary), secondary: c(app.secondary) };
+}
+
+export type AutoId = "autoLevel" | "autoContrast" | "autoColor";
+
+export const AUTO: { id: AutoId; name: string; icon: string; keys: string[]; levels: (h: Histogram) => Levels }[] = [
+  { id: "autoLevel", name: "Auto level", icon: "wand-sparkles", keys: ["Ctrl+Shift+L"], levels: (h) => autoLevels(h, neutralLevels()) },
+  { id: "autoContrast", name: "Auto contrast", icon: "contrast", keys: ["Ctrl+Alt+Shift+L"], levels: autoContrast },
+  { id: "autoColor", name: "Auto colour", icon: "palette", keys: ["Ctrl+Alt+Shift+B"], levels: autoColour },
+];
+
+/** Stretches the active layer's tones (inside the selection) from its histogram, as one history step. */
+export function runAuto(id: AutoId) {
+  const doc = activeDoc();
+  const layer = doc?.active;
+  const a = AUTO.find((x) => x.id === id);
+  if (!doc || !layer || !a) return;
+  settle(doc);
+  const h = layerHistogram(doc, layer);
+  if (!h.total) return;
+  applyAdjustment(ADJUST.levels, {}, levelsLut(a.levels(h)), a.name, a.icon);
+}
 
 export { ADJUSTMENTS };

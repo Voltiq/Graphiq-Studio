@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.4 — 2026-12-16
+
+Automatic tones, gradient maps, shadows and highlights.
+
+### Added
+- **Auto level** (`Ctrl+Shift+L`) stretches each channel to its own range; **Auto contrast**
+  (`Ctrl+Alt+Shift+L`) stretches all three together so colours don't shift; **Auto colour**
+  (`Ctrl+Alt+Shift+B`) stretches each channel and evens out a colour cast. Each takes the active layer's
+  histogram inside the selection and is one history step.
+- **Gradient map**: the picture's tones mapped to a gradient, from the primary to the secondary colour or
+  one of seven others (sepia, cyanotype, sunset, heat and more), reversed if you like, with the gradient
+  shown in the dialog.
+- **Shadows / highlights**: brightens the dark tones and darkens the light ones, keeping black, white and
+  the colours. It works pixel by pixel for now; a radius that keeps local contrast comes with the filters.
+
+### Fixed
+- The first Levels, Curves or gradient map preview after starting could show part of the layer black.
+
 ## 0.3.3 — 2026-12-16
 
 More colour adjustments.

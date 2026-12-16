@@ -2142,3 +2142,8 @@ button {
   gap: var(--space-100);
   margin-bottom: var(--space-100);
 }
+.gradient-strip {
+  height: 14px;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--line-2);
+}

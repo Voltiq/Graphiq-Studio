@@ -127,9 +127,13 @@ screen and nothing else happening, the marching ants cost under 1 % of one core.
 - [x] Levels (`Ctrl+L`, per channel, eyedroppers), Curves (`Ctrl+Shift+M`, per channel, points)
 - [x] Hue / Saturation per colour range, Colour balance (shadows / midtones / highlights), Channel mixer,
       Photo filter, Selective colour
-- [ ] Shadows / highlights, Gradient map
-- [ ] Auto level (`Ctrl+Shift+L`), auto contrast, auto colour
+- [x] Shadows / highlights (pixel by pixel; the radius comes with v0.4), Gradient map
+- [x] Auto level (`Ctrl+Shift+L`), auto contrast (`Ctrl+Alt+Shift+L`), auto colour (`Ctrl+Alt+Shift+B`)
 - [ ] Histogram panel (RGB, luminance, per channel), live under the pointer
+
+**Measured for v0.3.4** (8000 × 6000, test build, real input): auto level 0.25 s, auto contrast 0.31 s, auto colour
+0.17 s from the key to the result on screen; dragging a Shadows / highlights slider keeps frames at 7 ms; OK
+for it or a gradient map 0.15 s.
 
 **Measured for v0.3.3** (8000 × 6000, test build, real input): dragging a Selective colour or Hue / Saturation
 slider keeps frames at 7 ms (95th percentile; before the heavier programs were charged more of the frame
@@ -153,6 +157,7 @@ follows; OK 0.24 s, invert 0.23 s, undo and redo under 50 ms.
 - [ ] Distort: twirl, pinch / bulge, ripple, wave, polar coordinates, spherise, displace
 - [ ] Render: clouds, fractal noise, vignette, lens flare
 - [ ] Repeat last effect (`Ctrl+F`); every filter previews live on the canvas and in its dialog
+- [ ] Shadows / highlights with a radius, so local contrast stays (it works pixel by pixel until then)
 
 ## v0.5 — Paint and retouch tools
 - [ ] Paint bucket (`F`): tolerance, contiguous / global (`Shift`), sample layer or image (`Ctrl`)

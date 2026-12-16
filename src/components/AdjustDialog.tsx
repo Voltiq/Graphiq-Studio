@@ -1,14 +1,24 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AdjustPreview, defaults, type AdjustDef, type Params } from "../engine/adjust";
 import type { Doc } from "../engine/document";
 import { t } from "../lib/i18n";
-import { applyAdjustment, lastParams } from "../state/adjust";
+import { applyAdjustment, colourContext, lastParams } from "../state/adjust";
 import { closeDialog } from "../state/dialogs";
 import { changed } from "../state/editor";
 import { Modal } from "./Modal";
 import { Button } from "./ui/Button";
 import { Checkbox, Segmented, SliderField } from "./ui/Controls";
 import { Select } from "./ui/Select";
+
+/** A table that maps a value to a colour, as a CSS gradient. */
+const lutGradient = (lut: Uint8Array) => {
+  const stops: string[] = [];
+  for (let i = 0; i <= 256; i += 32) {
+    const j = Math.min(255, i) * 4;
+    stops.push(`rgb(${lut[j]} ${lut[j + 1]} ${lut[j + 2]}) ${(Math.min(255, i) / 255) * 100}%`);
+  }
+  return `linear-gradient(90deg, ${stops.join(", ")})`;
+};
 
 /**
  * Any adjustment with values: a slider (or checkbox) for each, the change on
@@ -22,11 +32,14 @@ export function AdjustDialog({ doc, def }: { doc: Doc; def: AdjustDef }) {
   const live = useRef<AdjustPreview | null>(null);
   const valuesRef = useRef(values);
   valuesRef.current = values;
+  const lut = useMemo(() => def.lutFrom?.(values, colourContext()) ?? null, [def, values]);
+  const lutRef = useRef(lut);
+  lutRef.current = lut;
 
   useEffect(() => {
     const layer = doc.active;
     if (!layer) return;
-    const p = new AdjustPreview(doc, layer, def, valuesRef.current);
+    const p = new AdjustPreview(doc, layer, def, valuesRef.current, lutRef.current);
     live.current = p;
     changed();
     return () => {
@@ -37,9 +50,9 @@ export function AdjustDialog({ doc, def }: { doc: Doc; def: AdjustDef }) {
   }, [doc, def]);
 
   useEffect(() => {
-    live.current?.set(values, preview);
+    live.current?.set(values, preview, lut);
     changed();
-  }, [values, preview]);
+  }, [values, preview, lut]);
 
   const finish = (apply: boolean) => {
     if (apply) {
@@ -47,7 +60,7 @@ export function AdjustDialog({ doc, def }: { doc: Doc; def: AdjustDef }) {
       // The preview stands down first, so the step is made from the layer's own tiles.
       live.current?.dispose();
       live.current = null;
-      applyAdjustment(def, valuesRef.current);
+      applyAdjustment(def, valuesRef.current, lutRef.current);
     }
     closeDialog();
   };
@@ -106,6 +119,7 @@ export function AdjustDialog({ doc, def }: { doc: Doc; def: AdjustDef }) {
             <div key={p.key} className="form-field adjust-choice">
               <span className="form-label">{t(p.label)}</span>
               <Select<number> label={t(p.label)} value={values[p.key]} onChange={(v) => set(p.key, v)} options={p.options.map((o) => ({ value: o.value, label: t(o.label) }))} />
+              {lut && def.lutFrom && <div className="gradient-strip" style={{ background: lutGradient(lut) }} />}
             </div>
           ) : p.check ? (
             <Checkbox key={p.key} checked={values[p.key] > 0.5} onChange={(v) => set(p.key, v ? 1 : 0)}>

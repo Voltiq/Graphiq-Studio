@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  autoColour,
+  autoContrast,
   autoLevels,
   clipRange,
   curvesLut,
   curveTable,
   emptyHistogram,
+  gradientLut,
   gammaToInput,
   greyPointGammas,
   inputToGamma,
@@ -126,5 +129,42 @@ describe("curves", () => {
     expect(lut[0]).toBe(128);
     expect(lut[255 * 4]).toBe(0);
     expect(lut[255 * 4 + 1]).toBe(128);
+  });
+});
+
+describe("auto", () => {
+  it("stretches all channels alike for contrast", () => {
+    const h = emptyHistogram();
+    for (let v = 50; v <= 150; v++) h.r[v] = 10;
+    for (let v = 30; v <= 200; v++) h.b[v] = 10;
+    const l = autoContrast(h);
+    expect([l.rgb.inBlack, l.rgb.inWhite]).toEqual([30, 200]);
+    expect(l.r).toEqual(neutralLevelsChannel());
+  });
+
+  it("evens out a colour cast", () => {
+    // Every channel spans 0–255, but red sits high and blue low.
+    const h = emptyHistogram();
+    for (let v = 0; v < 256; v++) {
+      h.r[v] = v;
+      h.g[v] = 128;
+      h.b[v] = 255 - v;
+    }
+    h.total = 256 * 128;
+    const l = autoColour(h);
+    expect(l.r.gamma).toBeLessThan(1);
+    expect(l.b.gamma).toBeGreaterThan(1);
+    expect(l.g.gamma).toBeCloseTo(1, 1);
+  });
+
+  it("makes gradients through their stops", () => {
+    const lut = gradientLut([
+      [0, [0, 0, 0]],
+      [0.5, [255, 0, 0]],
+      [1, [255, 255, 255]],
+    ]);
+    expect([...lut.slice(0, 3)]).toEqual([0, 0, 0]);
+    expect([...lut.slice(128 * 4, 128 * 4 + 3)]).toEqual([255, 1, 1]);
+    expect([...lut.slice(255 * 4, 255 * 4 + 3)]).toEqual([255, 255, 255]);
   });
 });

@@ -213,3 +213,50 @@ export function binHeights(bins: Uint32Array): number[] {
   const scale = Math.max(1, sorted[10] * 1.25);
   return [...bins].map((v) => Math.min(1, v / scale));
 }
+
+/** Auto contrast: one stretch for all three channels together, so colours don't shift. */
+export function autoContrast(h: Histogram): Levels {
+  const all = new Uint32Array(256);
+  for (let v = 0; v < 256; v++) all[v] = h.r[v] + h.g[v] + h.b[v];
+  const [lo, hi] = clipRange(all);
+  const l = neutralLevels();
+  l.rgb = { ...l.rgb, inBlack: lo, inWhite: hi };
+  return l;
+}
+
+/**
+ * Auto colour: each channel stretched to its own range, then its midtones moved so the three channels
+ * average the same (a cast over the whole picture goes).
+ */
+export function autoColour(h: Histogram): Levels {
+  const l = autoLevels(h, neutralLevels());
+  if (!h.total) return l;
+  const means = COLOUR.map((c) => {
+    let sum = 0;
+    for (let v = 0; v < 256; v++) sum += h[c][v] * levelsMap(l[c], v);
+    return sum / h.total / 255;
+  });
+  const target = (means[0] + means[1] + means[2]) / 3;
+  if (target <= 0.02 || target >= 0.98) return l;
+  COLOUR.forEach((c, i) => {
+    const m = clamp(means[i], 0.01, 0.99);
+    l[c] = { ...l[c], gamma: roundGamma(Math.log(m) / Math.log(target)) };
+  });
+  return l;
+}
+
+/** A gradient's stops, 0–1 positions with RGB 0–255, as a table of 256 colours. */
+export function gradientLut(stops: [number, [number, number, number]][]): Lut {
+  const lut = new Uint8Array(256 * 4);
+  for (let i = 0; i < 256; i++) {
+    const x = i / 255;
+    let k = 0;
+    while (k < stops.length - 2 && stops[k + 1][0] < x) k++;
+    const [p0, c0] = stops[k];
+    const [p1, c1] = stops[Math.min(k + 1, stops.length - 1)];
+    const f = p1 > p0 ? clamp((x - p0) / (p1 - p0), 0, 1) : 0;
+    for (let j = 0; j < 3; j++) lut[i * 4 + j] = Math.round(c0[j] + (c1[j] - c0[j]) * f);
+    lut[i * 4 + 3] = 255;
+  }
+  return lut;
+}

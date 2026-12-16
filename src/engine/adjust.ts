@@ -16,7 +16,7 @@ import type { AdjustView, Doc, Layer } from "./document";
 import { bindTarget, createProgram, createTexture, type Program } from "./gl";
 import { FULL } from "./selection";
 import { Tile } from "./tile";
-import { isIdentityLut, type Lut } from "./tone";
+import { gradientLut, isIdentityLut, type Lut } from "./tone";
 
 export interface ParamSpec {
   key: string;
@@ -53,7 +53,9 @@ export type AdjustId =
   | "colorBalance"
   | "channelMixer"
   | "photoFilter"
-  | "selectiveColor";
+  | "selectiveColor"
+  | "gradientMap"
+  | "shadowsHighlights";
 
 export interface AdjustDef {
   id: AdjustId;
@@ -68,6 +70,8 @@ export interface AdjustDef {
   touchesEmpty?: boolean;
   /** Maps each channel through a lookup table (`lut()` in GLSL) given with the values. */
   lut?: boolean;
+  /** Makes the lookup table from the values (and the colours in use), for the slider dialog. */
+  lutFrom?: (p: Params, colours: ColourContext) => Lut;
   /** Its own dialog instead of the sliders. */
   dialog?: "levels" | "curves";
   /** Values shown a group at a time (tone ranges, output channels, colours), picked in the dialog. */
@@ -83,6 +87,12 @@ export interface AdjustDef {
 }
 
 export type Params = Record<string, number>;
+
+/** The colours an adjustment may use: the primary and secondary colours, RGB 0–255. */
+export interface ColourContext {
+  primary: [number, number, number];
+  secondary: [number, number, number];
+}
 
 const decl = (params: ParamSpec[]) => params.map((p) => `uniform float u_${p.key};`).join("\n");
 
@@ -130,6 +140,24 @@ export const PHOTO_FILTERS: [string, string][] = [
   ["Deep emerald", "#008C00"],
   ["Deep yellow", "#FFD500"],
   ["Underwater", "#00C1B1"],
+];
+
+type Rgb = [number, number, number];
+const hex = (h: string): Rgb => {
+  const n = parseInt(h.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+
+/** Gradient maps: name and stops, or null for the primary and secondary colours. */
+export const GRADIENTS: [string, [number, string][] | null][] = [
+  ["Primary to secondary colour", null],
+  ["Black to white", [[0, "#000000"], [1, "#FFFFFF"]]],
+  ["Sepia", [[0, "#1A0F05"], [0.5, "#A0784A"], [1, "#F5E6C8"]]],
+  ["Blue and gold", [[0, "#0B1D4D"], [0.55, "#7A7A8C"], [1, "#F0C860"]]],
+  ["Cyanotype", [[0, "#06162E"], [0.5, "#2B6CB0"], [1, "#E6F0FF"]]],
+  ["Sunset", [[0, "#2D0B46"], [0.35, "#C2185B"], [0.7, "#FF9800"], [1, "#FFF3C4"]]],
+  ["Heat", [[0, "#000004"], [0.3, "#6A00A8"], [0.6, "#F0502A"], [0.85, "#FCD225"], [1, "#FFFFFF"]]],
+  ["Duotone teal and orange", [[0, "#0D3B47"], [1, "#FFB46B"]]],
 ];
 
 export const ADJUSTMENTS: AdjustDef[] = [
@@ -498,6 +526,53 @@ vec4 adjust(vec4 c) {
   return vec4(vec3(luma(c.rgb) * 255.0 >= u_level - 0.5 ? 1.0 : 0.0), c.a);
 }`,
   }),
+  def({
+    id: "shadowsHighlights",
+    name: "Shadows / highlights",
+    icon: "sun-moon",
+    cost: 2,
+    params: [
+      { key: "shadows", label: "Shadows", min: 0, max: 100, default: 35, unit: "%" },
+      { key: "highlights", label: "Highlights", min: 0, max: 100, default: 0, unit: "%" },
+      { key: "colour", label: "Colour", min: -100, max: 100, default: 20, bipolar: true },
+    ],
+    body: `
+vec4 adjust(vec4 c) {
+  // Brightens the dark tones and darkens the light ones, each by a curve that keeps black and white,
+  // weighed so the middle is left alone; colours keep their hue and get some saturation back.
+  float l = luma(c.rgb);
+  float lift = pow(l, 1.0 / (1.0 + 1.5 * u_shadows / 100.0));
+  float fall = 1.0 - pow(1.0 - l, 1.0 / (1.0 + 1.5 * u_highlights / 100.0));
+  float n = mix(l, lift, 1.0 - smoothstep(0.0, 0.65, l));
+  n = mix(n, fall, smoothstep(0.35, 1.0, l));
+  if (l < 1e-4) return vec4(vec3(n), c.a);
+  vec3 v = c.rgb * (n / l);
+  v = mix(vec3(n), v, 1.0 + u_colour / 100.0 * min(1.0, abs(n - l) * 4.0));
+  return vec4(v, c.a);
+}`,
+  }),
+  def({
+    id: "gradientMap",
+    name: "Gradient map",
+    icon: "rainbow",
+    lut: true,
+    params: [
+      { key: "gradient", label: "Gradient", min: 0, max: GRADIENTS.length - 1, default: 0, options: GRADIENTS.map(([label], value) => ({ value, label })) },
+      { key: "reverse", label: "Reverse", min: 0, max: 1, default: 0, check: true },
+    ],
+    lutFrom: (p, colours) => {
+      const g = GRADIENTS[Math.round(p.gradient)]?.[1];
+      let stops: [number, Rgb][] = g
+        ? g.map(([at, h]) => [at, hex(h)])
+        : [
+            [0, colours.primary],
+            [1, colours.secondary],
+          ];
+      if (p.reverse > 0.5) stops = stops.map(([at, c]) => [1 - at, c] as [number, Rgb]).reverse();
+      return gradientLut(stops);
+    },
+    body: `vec4 adjust(vec4 c) { return vec4(lutRow(luma(c.rgb)), c.a); }`,
+  }),
   // Without values: applied straight away.
   def({ id: "invert", name: "Invert colours", icon: "circle-dot", keys: ["Ctrl+Shift+I"], params: [], body: `vec4 adjust(vec4 c) { return vec4(1.0 - c.rgb, c.a); }` }),
   def({
@@ -531,7 +606,7 @@ export function defaults(d: AdjustDef): Params {
 
 /** Whether `p` (and `lut`) change nothing (an adjustment at its defaults that are a no-op). */
 export function isIdentity(d: AdjustDef, p: Params, lut?: Lut | null): boolean {
-  if (d.lut) return !lut || isIdentityLut(lut);
+  if (d.lut) return !lut || (!d.lutFrom && isIdentityLut(lut));
   if (!d.neutralAtDefaults) return false;
   return d.params.every((s) => (p[s.key] ?? s.default) === s.default);
 }
@@ -545,6 +620,12 @@ float lut1(float v, int ch) {
   return mix(texelFetch(u_lut, ivec2(i, 0), 0)[ch], texelFetch(u_lut, ivec2(i + 1, 0), 0)[ch], x - float(i));
 }
 vec3 lut(vec3 c) { return vec3(lut1(c.r, 0), lut1(c.g, 1), lut1(c.b, 2)); }
+// The table's colour at a value, for maps from one value to a colour.
+vec3 lutRow(float v) {
+  float x = clamp(v, 0.0, 1.0) * 255.0;
+  int i = min(int(x), 254);
+  return mix(texelFetch(u_lut, ivec2(i, 0), 0).rgb, texelFetch(u_lut, ivec2(i + 1, 0), 0).rgb, x - float(i));
+}
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
 vec3 toSrgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
@@ -619,12 +700,12 @@ let lutLoaded: Lut | null = null;
 
 function bindLut(lut: Lut) {
   const { gl } = getGpu();
+  // On its own unit from the start: making the texture binds it, and unit 0 holds the source tile.
+  gl.activeTexture(gl.TEXTURE2);
   if (!lutTex) {
     lutTex = createTexture(gl, 256, 1);
-    gl.bindTexture(gl.TEXTURE_2D, lutTex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   }
-  gl.activeTexture(gl.TEXTURE2);
   gl.bindTexture(gl.TEXTURE_2D, lutTex);
   if (lut !== lutLoaded) {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 1, gl.RGBA, gl.UNSIGNED_BYTE, lut);
