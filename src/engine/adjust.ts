@@ -54,8 +54,7 @@ export type AdjustId =
   | "channelMixer"
   | "photoFilter"
   | "selectiveColor"
-  | "gradientMap"
-  | "shadowsHighlights";
+  | "gradientMap";
 
 export interface AdjustDef {
   id: AdjustId;
@@ -527,31 +526,6 @@ vec4 adjust(vec4 c) {
 }`,
   }),
   def({
-    id: "shadowsHighlights",
-    name: "Shadows / highlights",
-    icon: "sun-moon",
-    cost: 2,
-    params: [
-      { key: "shadows", label: "Shadows", min: 0, max: 100, default: 35, unit: "%" },
-      { key: "highlights", label: "Highlights", min: 0, max: 100, default: 0, unit: "%" },
-      { key: "colour", label: "Colour", min: -100, max: 100, default: 20, bipolar: true },
-    ],
-    body: `
-vec4 adjust(vec4 c) {
-  // Brightens the dark tones and darkens the light ones, each by a curve that keeps black and white,
-  // weighed so the middle is left alone; colours keep their hue and get some saturation back.
-  float l = luma(c.rgb);
-  float lift = pow(l, 1.0 / (1.0 + 1.5 * u_shadows / 100.0));
-  float fall = 1.0 - pow(1.0 - l, 1.0 / (1.0 + 1.5 * u_highlights / 100.0));
-  float n = mix(l, lift, 1.0 - smoothstep(0.0, 0.65, l));
-  n = mix(n, fall, smoothstep(0.35, 1.0, l));
-  if (l < 1e-4) return vec4(vec3(n), c.a);
-  vec3 v = c.rgb * (n / l);
-  v = mix(vec3(n), v, 1.0 + u_colour / 100.0 * min(1.0, abs(n - l) * 4.0));
-  return vec4(v, c.a);
-}`,
-  }),
-  def({
     id: "gradientMap",
     name: "Gradient map",
     icon: "rainbow",
@@ -611,7 +585,7 @@ export function isIdentity(d: AdjustDef, p: Params, lut?: Lut | null): boolean {
   return d.params.every((s) => (p[s.key] ?? s.default) === s.default);
 }
 
-const HELPERS = `
+export const HELPERS = `
 uniform sampler2D u_lut;
 // The lookup table, between its entries for values that fall between (semi-transparent pixels).
 float lut1(float v, int ch) {

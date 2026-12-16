@@ -978,6 +978,21 @@ body.is-resizing-rows * {
   font-size: 0.6875rem;
 }
 
+.menu-item-more {
+  color: var(--icon-subtle);
+}
+
+.menu.is-sub {
+  animation-name: pop-side;
+}
+
+@keyframes pop-side {
+  from {
+    opacity: 0;
+    transform: translateX(-3px);
+  }
+}
+
 .menu-item.is-danger,
 .menu-item.is-danger .menu-item-icon {
   color: var(--text-danger);

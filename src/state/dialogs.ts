@@ -14,7 +14,8 @@ export type Dialog =
   | { kind: "about" }
   | { kind: "refine"; docId: number; op: import("../engine/refine").RefineOp }
   | { kind: "color-range"; docId: number }
-  | { kind: "adjust"; docId: number; id: import("../engine/adjust").AdjustId };
+  | { kind: "adjust"; docId: number; id: import("../engine/adjust").AdjustId }
+  | { kind: "filter"; docId: number; id: import("../engine/filter").FilterId };
 
 export interface Question {
   title: string;

@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, type LucideIcon } from "lucide-react";
 import { cx } from "../../lib/utils";
 
 export type MenuItem =
@@ -14,6 +14,7 @@ export type MenuItem =
       checked?: boolean;
       onSelect: () => void;
     }
+  | { type: "submenu"; label: string; icon?: LucideIcon; disabled?: boolean; items: MenuItem[] }
   | { type: "separator" }
   | { type: "heading"; label: string };
 
@@ -25,6 +26,8 @@ export interface MenuRequest {
   /** Element to attach a dropdown to. */
   anchor?: HTMLElement;
   align?: "start" | "end";
+  /** A submenu: the item it opens from, to sit beside. */
+  beside?: HTMLElement;
 }
 
 type ActionItem = Extract<MenuItem, { onSelect: () => void }>;
@@ -33,10 +36,21 @@ function isAction(item: MenuItem): item is ActionItem {
   return (item.type === undefined || item.type === "item") && !("disabled" in item && item.disabled);
 }
 
-export function Menu({ request, onClose }: { request: MenuRequest; onClose: () => void }) {
+/** An item the keyboard can land on: an action or a submenu. */
+function isStop(item: MenuItem): boolean {
+  return isAction(item) || (item.type === "submenu" && !item.disabled);
+}
+
+/**
+ * A menu: dropped from an anchor, at the pointer, or (`beside`) as a submenu. A submenu opens when its
+ * item is pointed at, or with Right or Enter; Left or Escape goes back to the menu it came from.
+ */
+export function Menu({ request, onClose, onBack, focus = true }: { request: MenuRequest; onClose: () => void; onBack?: () => void; focus?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const items = useRef<(HTMLDivElement | null)[]>([]);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
-  const [active, setActive] = useState(() => request.items.findIndex(isAction));
+  const [active, setActive] = useState(() => (focus ? request.items.findIndex(isStop) : -1));
+  const [sub, setSub] = useState<{ index: number; focus: boolean } | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -48,7 +62,13 @@ export function Menu({ request, onClose }: { request: MenuRequest; onClose: () =
     const vh = window.innerHeight;
     let left: number;
     let top: number;
-    if (request.anchor) {
+    if (request.beside) {
+      const r = request.beside.getBoundingClientRect();
+      left = r.right + 2;
+      top = r.top - 5;
+      if (left + width > vw - 8) left = r.left - width - 2;
+      if (top + height > vh - 8) top = Math.max(8, vh - height - 8);
+    } else if (request.anchor) {
       const r = request.anchor.getBoundingClientRect();
       left = request.align === "end" ? r.right - width : r.left;
       top = r.bottom + 4;
@@ -63,16 +83,18 @@ export function Menu({ request, onClose }: { request: MenuRequest; onClose: () =
       left: Math.max(8, Math.min(left, vw - width - 8)),
       top: Math.max(8, top),
     });
-    el.focus();
+    if (focus) el.focus();
   }, [request]);
 
   useEffect(() => {
+    // Anything in a menu (this one, its submenu or the one it came from) counts as inside.
+    const inMenu = (t: EventTarget | null) => !!(t as Element | null)?.closest?.(".menu");
     const onDown = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) onCloseRef.current();
+      if (!inMenu(e.target)) onCloseRef.current();
     };
     const onBlur = () => onCloseRef.current();
     const onScroll = (e: Event) => {
-      if (!ref.current?.contains(e.target as Node)) onCloseRef.current();
+      if (!inMenu(e.target)) onCloseRef.current();
     };
     document.addEventListener("pointerdown", onDown, true);
     window.addEventListener("blur", onBlur);
@@ -91,8 +113,9 @@ export function Menu({ request, onClose }: { request: MenuRequest; onClose: () =
     let i = active;
     for (let step = 0; step < items.length; step++) {
       i = (i + delta + items.length) % items.length;
-      if (isAction(items[i])) {
+      if (isStop(items[i])) {
         setActive(i);
+        setSub(null);
         return;
       }
     }
@@ -100,6 +123,10 @@ export function Menu({ request, onClose }: { request: MenuRequest; onClose: () =
 
   function activate(i: number) {
     const item = request.items[i];
+    if (item?.type === "submenu" && !item.disabled) {
+      setSub({ index: i, focus: true });
+      return;
+    }
     if (!item || !isAction(item)) return;
     onClose();
     // Let the menu unmount before the action opens dialogs or moves focus.
@@ -117,13 +144,25 @@ export function Menu({ request, onClose }: { request: MenuRequest; onClose: () =
         e.preventDefault();
         move(-1);
         break;
+      case "ArrowRight":
+        if (request.items[active]?.type === "submenu") {
+          e.preventDefault();
+          activate(active);
+        }
+        break;
+      case "ArrowLeft":
+        if (onBack) {
+          e.preventDefault();
+          onBack();
+        }
+        break;
       case "Home":
         e.preventDefault();
-        setActive(request.items.findIndex(isAction));
+        setActive(request.items.findIndex(isStop));
         break;
       case "End": {
         e.preventDefault();
-        const reversed = [...request.items].reverse().findIndex(isAction);
+        const reversed = [...request.items].reverse().findIndex(isStop);
         if (reversed >= 0) setActive(request.items.length - 1 - reversed);
         break;
       }
@@ -133,6 +172,10 @@ export function Menu({ request, onClose }: { request: MenuRequest; onClose: () =
         activate(active);
         break;
       case "Escape":
+        e.preventDefault();
+        if (onBack) onBack();
+        else onClose();
+        break;
       case "Tab":
         e.preventDefault();
         onClose();
@@ -145,7 +188,7 @@ export function Menu({ request, onClose }: { request: MenuRequest; onClose: () =
           for (let step = 0; step < items.length; step++) {
             const i = (start + step) % items.length;
             const it = items[i];
-            if (isAction(it) && it.label.toLowerCase().startsWith(letter)) {
+            if (isStop(it) && "label" in it && it.label.toLowerCase().startsWith(letter)) {
               setActive(i);
               break;
             }
@@ -154,10 +197,18 @@ export function Menu({ request, onClose }: { request: MenuRequest; onClose: () =
     }
   }
 
+  const open = sub !== null ? request.items[sub.index] : null;
+  const subRequest = useMemo(
+    () => (open?.type === "submenu" && items.current[sub!.index] ? { items: open.items, beside: items.current[sub!.index]! } : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [open, sub?.index],
+  );
+
   return createPortal(
+    <>
     <div
       ref={ref}
-      className="menu"
+      className={cx("menu", onBack && "is-sub")}
       role="menu"
       tabIndex={-1}
       style={pos ? { left: pos.left, top: pos.top } : { left: -9999, top: -9999 }}
@@ -172,6 +223,32 @@ export function Menu({ request, onClose }: { request: MenuRequest; onClose: () =
               {item.label}
             </div>
           );
+        if (item.type === "submenu") {
+          const Icon = item.icon;
+          return (
+            <div
+              key={i}
+              ref={(el) => {
+                items.current[i] = el;
+              }}
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={sub?.index === i}
+              aria-disabled={item.disabled || undefined}
+              className={cx("menu-item", "has-sub", item.disabled && "is-disabled", (i === active || sub?.index === i) && "is-active")}
+              onPointerMove={() => {
+                if (item.disabled) return;
+                setActive(i);
+                if (sub?.index !== i) setSub({ index: i, focus: false });
+              }}
+              onClick={() => activate(i)}
+            >
+              <span className="menu-item-icon">{Icon && <Icon size={16} aria-hidden="true" />}</span>
+              <span className="menu-item-label">{item.label}</span>
+              <ChevronRight className="menu-item-more" size={14} aria-hidden="true" />
+            </div>
+          );
+        }
         const Icon = item.icon;
         return (
           <div
@@ -185,7 +262,14 @@ export function Menu({ request, onClose }: { request: MenuRequest; onClose: () =
               item.disabled && "is-disabled",
               i === active && "is-active",
             )}
-            onPointerMove={() => !item.disabled && setActive(i)}
+            onPointerMove={() => {
+              if (item.disabled) return;
+              setActive(i);
+              if (sub) {
+                setSub(null);
+                ref.current?.focus();
+              }
+            }}
             onClick={() => activate(i)}
           >
             <span className="menu-item-icon">
@@ -200,7 +284,20 @@ export function Menu({ request, onClose }: { request: MenuRequest; onClose: () =
           </div>
         );
       })}
-    </div>,
+    </div>
+    {subRequest && (
+      <Menu
+        key={sub!.index}
+        request={subRequest}
+        onClose={onClose}
+        onBack={() => {
+          setSub(null);
+          ref.current?.focus();
+        }}
+        focus={sub!.focus}
+      />
+    )}
+    </>,
     document.body,
   );
 }

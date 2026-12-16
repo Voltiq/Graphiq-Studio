@@ -131,6 +131,12 @@ screen and nothing else happening, the marching ants cost under 1 % of one core.
 - [x] Auto level (`Ctrl+Shift+L`), auto contrast (`Ctrl+Alt+Shift+L`), auto colour (`Ctrl+Alt+Shift+B`)
 - [x] Histogram panel (RGB, luminance, per channel), live under the pointer
 
+**Measured for v0.4.0** (8000 × 6000, test build, real input): a filter dialog opens with its preview in about
+0.25 s after the command (the layer is copied where the GPU can read it anywhere); dragging a blur, unsharp
+mask or shadows / highlights slider keeps a 7 ms median frame (p95 16–23 ms) and the preview fills 0.14–0.33 s
+after letting go; OK takes 0.24–0.39 s and Repeat (`Ctrl+F`) 0.3 s. Blurs up to a radius of 12 px run at full
+size; wider ones at a reduced size, which matches an exact Gaussian to within one level.
+
 **Measured for v0.3.5** (8000 × 6000, test build, real input): the histogram panel shows the pasted picture's
 counts 0.6 s after the paste; a recount after a change is one 0.2–0.3 s task once the picture has stayed the
 same for a quarter of a second, never during a drag; dragging an adjustment slider with the panel open keeps
@@ -156,13 +162,14 @@ follows; OK 0.24 s, invert 0.23 s, undo and redo under 50 ms.
 
 ## v0.4 — Filters and effects
 - [ ] Blur: Gaussian, box, motion, radial (spin and zoom), surface (edge-preserving), lens blur with bokeh,
-      tilt-shift; Sharpen: unsharp mask, smart sharpen, high pass
+      tilt-shift; Sharpen: unsharp mask, smart sharpen, high pass (Gaussian, box, unsharp mask and high pass
+      since 0.4.0)
 - [ ] Noise: add noise (uniform, Gaussian, monochrome), reduce noise, median, dust and scratches
 - [ ] Stylise: emboss, find edges, outline, oil paint, pixelate, crystallise, halftone, glow
 - [ ] Distort: twirl, pinch / bulge, ripple, wave, polar coordinates, spherise, displace
 - [ ] Render: clouds, fractal noise, vignette, lens flare
-- [ ] Repeat last effect (`Ctrl+F`); every filter previews live on the canvas and in its dialog
-- [ ] Shadows / highlights with a radius, so local contrast stays (it works pixel by pixel until then)
+- [x] Repeat last effect (`Ctrl+F`); every filter previews live on the canvas and in its dialog
+- [x] Shadows / highlights with a radius, so local contrast stays
 
 ## v0.5 — Paint and retouch tools
 - [ ] Paint bucket (`F`): tolerance, contiguous / global (`Shift`), sample layer or image (`Ctrl`)

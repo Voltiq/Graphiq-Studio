@@ -2,12 +2,15 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { resolveTheme, setPageTheme } from "./lib/theme";
-import { app } from "./state/app";
+import { activeDoc, app } from "./state/app";
 import "./styles/tokens.css";
 import "./styles/components.css";
 import "./styles/chrome.css";
 import "./styles/app.css";
 import "./styles/motion.css";
+
+// Tiles still to redraw in the open image: read by the performance tests, which drive the built app.
+(window as unknown as { graphiqPending: () => number }).graphiqPending = () => activeDoc()?.dirty.size ?? 0;
 
 // Colour the page before the first render, so it never flashes the wrong theme.
 setPageTheme(resolveTheme(app.prefs.theme));

@@ -3,14 +3,15 @@ import { icon } from "../lib/icons";
 import { t } from "../lib/i18n";
 import { cx } from "../lib/utils";
 import { useApp } from "../state/app";
-import { buildCommands, keyLabel, MENUS, type Command } from "../state/commands";
+import { buildCommands, keyLabel, MENUS, type Command, type MenuEntry } from "../state/commands";
 import { Menu, type MenuItem } from "./ui/Menu";
 
 /** Alt + this letter opens the menu, as in Paint.NET (Alt+F, Alt+E, Alt+V, Alt+I, Alt+L, Alt+H). */
-const ACCESS: Record<string, string> = { file: "F", edit: "E", view: "V", image: "I", layers: "L", help: "H" };
+const ACCESS: Record<string, string> = { file: "F", edit: "E", view: "V", image: "I", layers: "L", adjustments: "A", effects: "C", help: "H" };
 
-export function commandMenuItems(ids: string[], commands: Map<string, Command>): MenuItem[] {
+export function commandMenuItems(ids: MenuEntry[], commands: Map<string, Command>): MenuItem[] {
   return ids.map((id): MenuItem => {
+    if (typeof id !== "string") return { type: "submenu", label: t(id.label), icon: icon(id.icon), items: commandMenuItems(id.items, commands) };
     if (id === "-") return { type: "separator" };
     const c = commands.get(id)!;
     return {
@@ -51,6 +52,10 @@ export function MenuBar() {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      // Left in a submenu goes back to its menu; Right on a submenu's item opens it.
+      const focused = document.activeElement?.closest(".menu");
+      if (e.key === "ArrowLeft" && focused?.classList.contains("is-sub")) return;
+      if (e.key === "ArrowRight" && focused?.querySelector(":scope > .menu-item.is-active.has-sub")) return;
       const i = MENUS.findIndex((m) => m.id === open);
       const j = (i + (e.key === "ArrowRight" ? 1 : -1) + MENUS.length) % MENUS.length;
       e.preventDefault();

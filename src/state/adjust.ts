@@ -52,7 +52,6 @@ export const ADJUST_MENU: (AdjustId | "-")[] = [
   "selectiveColor",
   "-",
   "gradientMap",
-  "shadowsHighlights",
   "-",
   "blackWhite",
   "sepia",

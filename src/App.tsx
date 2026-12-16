@@ -4,6 +4,8 @@ import { CurvesDialog } from "./components/CurvesDialog";
 import { LevelsDialog } from "./components/LevelsDialog";
 import { AdjustDialog } from "./components/AdjustDialog";
 import { ADJUST } from "./engine/adjust";
+import { FILTER } from "./engine/filter";
+import { FilterDialog } from "./components/FilterDialog";
 import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { ImageDown } from "lucide-react";
@@ -337,6 +339,9 @@ function DialogHost() {
         ) : (
           <AdjustDialog key={dialog.id} doc={doc} def={ADJUST[dialog.id]} />
         );
+        break;
+      case "filter":
+        body = doc?.active ? <FilterDialog key={dialog.id} doc={doc} def={FILTER[dialog.id]} /> : null;
         break;
     }
   }

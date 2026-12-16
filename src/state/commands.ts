@@ -14,6 +14,8 @@ import { actualSize, fit, zoomStep } from "./viewport";
 import { selectCommands as sel } from "./select";
 import { clipboardCommands as clip } from "./clipboard";
 import { ADJUSTMENTS, ADJUST_MENU, AUTO, runAdjustment, runAuto } from "./adjust";
+import { FILTER, FILTERS } from "../engine/filter";
+import { EFFECTS_MENU, lastFilter, repeatFilter, runFilter } from "./filter";
 import { swapColors } from "../components/ColorPicker";
 
 export interface Command {
@@ -79,7 +81,10 @@ const KEEPS_FLOATING = /^(view|help|color|brush)\.|^(edit\.undo|edit\.redo|edit\
 
 export function buildCommands(): Command[] {
   // Anything else puts down what the move tools are moving first.
-  return commandList().map((c) => (KEEPS_FLOATING.test(c.id) ? c : { ...c, run: () => (settle(), c.run()) }));
+  // Copied with their property descriptors, so a label that's a getter (Repeat <effect>) stays one.
+  return commandList().map((c) =>
+    KEEPS_FLOATING.test(c.id) ? c : Object.defineProperties({} as Command, { ...Object.getOwnPropertyDescriptors(c), run: { value: () => (settle(), c.run()), enumerable: true } }),
+  );
 }
 
 function commandList(): Command[] {
@@ -198,6 +203,19 @@ function commandList(): Command[] {
     })),
     ...AUTO.map((a) => ({ id: `adjust.${a.id}`, label: t(a.name), icon: a.icon, keys: a.keys, enabled: hasDoc, run: () => runAuto(a.id) })),
 
+    // Effects
+    ...FILTERS.map((d) => ({ id: `filter.${d.id}`, label: t(d.name) + "…", icon: d.icon, keys: d.keys, enabled: hasDoc, run: () => runFilter(d) })),
+    {
+      id: "filter.repeat",
+      get label() {
+        return lastFilter ? t("Repeat {0}", t(FILTER[lastFilter.id].name).toLowerCase()) : t("Repeat effect");
+      },
+      icon: "repeat",
+      keys: ["Ctrl+F"],
+      enabled: () => hasDoc() && !!lastFilter,
+      run: repeatFilter,
+    },
+
     // Colours and brush
     { id: "color.swap", label: t("Swap colours"), icon: "arrow-left-right", keys: ["X"], run: swapColors },
     {
@@ -221,8 +239,11 @@ function commandList(): Command[] {
   ];
 }
 
+/** A menu's entry: a command id, "-" for a separator, or a submenu. */
+export type MenuEntry = string | { label: string; icon: string; items: MenuEntry[] };
+
 /** The menu bar: each menu lists command ids, "-" is a separator. */
-export const MENUS: { id: string; label: string; items: string[] }[] = [
+export const MENUS: { id: string; label: string; items: MenuEntry[] }[] = [
   { id: "file", label: "File", items: ["file.new", "file.open", "-", "file.export", "file.exportAs", "-", "file.close", "file.quit"] },
   { id: "edit", label: "Edit", items: ["edit.undo", "edit.redo", "-", "edit.cut", "edit.copy", "edit.copyMerged", "edit.paste", "edit.pasteLayer", "edit.pasteImage", "-", "edit.erase", "edit.fill", "-", "color.swap", "-", "edit.settings"] },
   {
@@ -232,7 +253,17 @@ export const MENUS: { id: string; label: string; items: string[] }[] = [
   },
   { id: "view", label: "View", items: ["view.zoomIn", "view.zoomOut", "view.fit", "view.actual", "view.zoomSelection", "-", "view.nextTab", "view.prevTab"] },
   { id: "image", label: "Image", items: ["image.crop", "-", "image.rotateCw", "image.rotateCcw", "image.rotate180", "-", "image.flipH", "image.flipV", "-", "image.flatten"] },
-  { id: "adjustments", label: "Adjustments", items: [...AUTO.map((a) => `adjust.${a.id}`), "-", ...ADJUST_MENU.map((id) => (id === "-" ? "-" : `adjust.${id}`))] },
+  {
+    id: "adjustments",
+    label: "Adjustments",
+    items: [
+      ...AUTO.map((a) => `adjust.${a.id}`),
+      "-",
+      // Shadows / highlights reads the neighbourhood, so it's a filter, but it belongs with the tones.
+      ...ADJUST_MENU.flatMap((id) => (id === "-" ? ["-"] : id === "gradientMap" ? [`adjust.${id}`, "filter.shadowsHighlights"] : [`adjust.${id}`])),
+    ],
+  },
+  { id: "effects", label: "Effects", items: ["filter.repeat", "-", ...EFFECTS_MENU.map((m) => ({ label: m.label, icon: m.icon, items: m.items.map((id) => `filter.${id}`) }))] },
   {
     id: "layers",
     label: "Layers",

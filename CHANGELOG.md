@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.0 — 2026-12-16
+
+Effects: the first filters, and the engine for the rest of v0.4.
+
+### Added
+- **Effects menu** (`Alt+C`) with **Gaussian blur**, **Box blur**, **Unsharp mask** and **High pass**. Each
+  previews on the canvas as you move its sliders, and in a pane in its dialog at full size: drag in the pane
+  to look elsewhere, click the canvas to look there, hold the pointer down in it to see the original.
+- **Repeat** (`Ctrl+F`) applies the last effect again with the same values; the menu names it.
+- **Shadows / highlights** has a radius: it works out the tones from each pixel's neighbourhood, so detail
+  keeps its contrast while the shadows lift. At 0 it works pixel by pixel, as before.
+- Menus can have submenus (Effects has one per kind), opened by pointing or with the arrow keys.
+- `Alt+A` opens the Adjustments menu.
+
+### Notes
+- Filters read the whole layer, so a blur spreads past the selection's edge into it the way it should, and
+  into transparent areas without a dark fringe. Wide blurs work at a reduced size and stay smooth and fast.
+
 ## 0.3.5 — 2026-12-16
 
 The histogram panel, which completes v0.3 (adjustments).

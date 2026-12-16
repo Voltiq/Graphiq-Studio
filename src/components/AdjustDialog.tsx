@@ -7,8 +7,8 @@ import { closeDialog } from "../state/dialogs";
 import { changed } from "../state/editor";
 import { Modal } from "./Modal";
 import { Button } from "./ui/Button";
-import { Checkbox, Segmented, SliderField } from "./ui/Controls";
-import { Select } from "./ui/Select";
+import { Checkbox } from "./ui/Controls";
+import { ParamFields } from "./ParamFields";
 
 /** A table that maps a value to a colour, as a CSS gradient. */
 const lutGradient = (lut: Uint8Array) => {
@@ -93,54 +93,7 @@ export function AdjustDialog({ doc, def }: { doc: Doc; def: AdjustDef }) {
         </>
       }
     >
-      <div className="adjust-fields">
-        {def.groups && (
-          <div className="form-field adjust-choice">
-            <span className="form-label">{t(def.groupLabel ?? "Range")}</span>
-            {def.groups.length <= 3 ? (
-              <Segmented
-                label={t(def.groupLabel ?? "Range")}
-                value={group}
-                onChange={setGroup}
-                options={def.groups.map((g) => ({ value: g.key, label: t(g.label) }))}
-              />
-            ) : (
-              <Select
-                label={t(def.groupLabel ?? "Range")}
-                value={group}
-                onChange={setGroup}
-                options={def.groups.map((g) => ({ value: g.key, label: t(g.label) }))}
-              />
-            )}
-          </div>
-        )}
-        {[...def.params.filter((p) => p.group === group), ...def.params.filter((p) => !p.group)].map((p) =>
-          p.options ? (
-            <div key={p.key} className="form-field adjust-choice">
-              <span className="form-label">{t(p.label)}</span>
-              <Select<number> label={t(p.label)} value={values[p.key]} onChange={(v) => set(p.key, v)} options={p.options.map((o) => ({ value: o.value, label: t(o.label) }))} />
-              {lut && def.lutFrom && <div className="gradient-strip" style={{ background: lutGradient(lut) }} />}
-            </div>
-          ) : p.check ? (
-            <Checkbox key={p.key} checked={values[p.key] > 0.5} onChange={(v) => set(p.key, v ? 1 : 0)}>
-              {t(p.label)}
-            </Checkbox>
-          ) : (
-            <SliderField
-              key={p.key}
-              label={t(p.label)}
-              value={values[p.key]}
-              min={p.min}
-              max={p.max}
-              step={p.step ?? 1}
-              unit={p.unit}
-              bipolar={p.bipolar}
-              defaultValue={p.default}
-              onChange={(v) => set(p.key, v)}
-            />
-          ),
-        )}
-      </div>
+      <ParamFields def={def} values={values} set={set} group={group} setGroup={setGroup} strip={lut && def.lutFrom ? lutGradient(lut) : undefined} />
     </Modal>
   );
 }
