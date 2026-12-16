@@ -1,8 +1,9 @@
 /*
- * The retouch tools: clone stamp, healing brush, spot healing brush, patch and red-eye. Each is a brush
- * stroke in mode 3, moving the layer towards a target: the picture read from elsewhere (clone), that
- * picture corrected to blend in (healing), or the layer's own pixels changed in place (red-eye). Every
- * stroke is one undo step.
+ * The retouch tools: clone stamp, healing brush, spot healing brush, patch, red-eye, and the tone brushes
+ * (recolour, dodge, burn, sponge, blur and sharpen). Each is a brush stroke in mode 3, moving the layer
+ * towards a target: the picture read from elsewhere (clone), that picture corrected to blend in
+ * (healing), or the layer's own pixels changed in place (red-eye and the tone brushes). Every stroke is
+ * one undo step.
  */
 
 import { StrokeSession, type DabSettings } from "../engine/brush";
@@ -38,7 +39,127 @@ const LABELS: Partial<Record<ToolId, [string, string]>> = {
   "spot-heal": ["Spot healing", "bandage"],
   "red-eye": ["Red-eye", "scan-eye"],
   patch: ["Patch", "square-dashed-bottom"],
+  recolor: ["Recolour", "replace"],
+  dodge: ["Dodge", "lollipop"],
+  burn: ["Burn", "flame"],
+  sponge: ["Sponge", "cuboid"],
+  "blur-brush": ["Blur brush", "droplet"],
+  "sharpen-brush": ["Sharpen brush", "triangle"],
 };
+
+/** Tools that change the layer's own pixels where they paint, rather than copy from elsewhere. */
+const IN_PLACE = new Set<ToolId>(["red-eye", "recolor", "dodge", "burn", "sponge", "blur-brush", "sharpen-brush"]);
+
+// How much each tone range is weighed at luminance l (u_v.x: 0 shadows, 1 midtones, 2 highlights).
+const TONE = `float luma(vec3 s) { return dot(s, vec3(0.2126, 0.7152, 0.0722)); }
+float toneWeight(float l) {
+  if (u_v.x < 0.5) return 1.0 - smoothstep(0.0, 0.6, l);
+  if (u_v.x > 1.5) return smoothstep(0.4, 1.0, l);
+  return 1.0 - pow(abs(2.0 * l - 1.0), 2.0);
+}`;
+
+/** Lightens, by the tone range: towards white along a screen curve. */
+const DODGE = `${TONE}
+vec4 effect(vec4 c, ivec2 g) {
+  if (c.a <= 0.0) return c;
+  vec3 s = c.rgb / c.a;
+  vec3 r = s + (1.0 - s) * 0.5 * toneWeight(luma(s));
+  return vec4(r * c.a, c.a);
+}`;
+
+/** Darkens, by the tone range: towards black along a multiply curve. */
+const BURN = `${TONE}
+vec4 effect(vec4 c, ivec2 g) {
+  if (c.a <= 0.0) return c;
+  vec3 s = c.rgb / c.a;
+  vec3 r = s * (1.0 - 0.5 * toneWeight(luma(s)));
+  return vec4(r * c.a, c.a);
+}`;
+
+/** Takes colour away (towards grey of the same luminance), or with u_v.y adds it. */
+const SPONGE = `float luma(vec3 s) { return dot(s, vec3(0.2126, 0.7152, 0.0722)); }
+vec4 effect(vec4 c, ivec2 g) {
+  if (c.a <= 0.0) return c;
+  vec3 s = c.rgb / c.a;
+  float l = luma(s);
+  vec3 r = clamp(mix(vec3(l), s, u_v.y > 0.5 ? 1.8 : 0.15), 0.0, 1.0);
+  return vec4(r * c.a, c.a);
+}`;
+
+/**
+ * Recolour: colours near the reference (u_w.rgb, within u_v.w) shift by the difference to the new colour
+ * (u_v.rgb), keeping their shading.
+ */
+const RECOLOR = `vec4 effect(vec4 c, ivec2 g) {
+  if (c.a <= 0.0) return c;
+  vec3 s = c.rgb / c.a;
+  float d = length(s - u_w.rgb) / sqrt(3.0);
+  float tol = max(u_v.w, 0.001);
+  float k = 1.0 - smoothstep(tol * 0.6, tol, d);
+  vec3 r = clamp(s + (u_v.rgb - u_w.rgb) * k, 0.0, 1.0);
+  return vec4(r * c.a, c.a);
+}`;
+
+// A wide, soft blur of the snapshot round g: 9 × 9 taps two pixels apart, weighed like a Gaussian.
+const BLURRED = `vec4 blurred(ivec2 g) {
+  vec4 acc = vec4(0.0);
+  float wsum = 0.0;
+  for (int y = -4; y <= 4; y++)
+    for (int x = -4; x <= 4; x++) {
+      float w = exp(-float(x * x + y * y) / 8.0);
+      acc += fetchAt(g + u_shift + ivec2(x, y) * 2) * w;
+      wsum += w;
+    }
+  return acc / wsum;
+}`;
+
+const BLUR = `${BLURRED}
+vec4 effect(vec4 c, ivec2 g) { return blurred(g); }`;
+
+/** Sharpens: an unsharp mask on a small radius, kept within the colour's alpha. */
+const SHARPEN = `vec4 effect(vec4 c, ivec2 g) {
+  vec4 b = vec4(0.0);
+  float wsum = 0.0;
+  for (int y = -2; y <= 2; y++)
+    for (int x = -2; x <= 2; x++) {
+      float w = exp(-float(x * x + y * y) / 2.0);
+      b += fetchAt(g + u_shift + ivec2(x, y)) * w;
+      wsum += w;
+    }
+  b /= wsum;
+  vec4 r = c + (c - b) * 1.2;
+  r.a = clamp(r.a, 0.0, 1.0);
+  return vec4(clamp(r.rgb, 0.0, r.a), r.a);
+}`;
+
+/** The effect and its values for an in-place tool. */
+function inPlace(doc: Doc, tool: ToolId, s: RetouchSettings, read: Snapshot, x: number, y: number): [string, number[]] {
+  switch (tool) {
+    case "red-eye":
+      return [RED_EYE, [s.darken]];
+    case "dodge":
+    case "burn": {
+      const range = s.range === "shadows" ? 0 : s.range === "highlights" ? 2 : 1;
+      return [tool === "dodge" ? DODGE : BURN, [range]];
+    }
+    case "sponge":
+      return [SPONGE, [0, s.saturate ? 1 : 0]];
+    case "blur-brush":
+      return [BLUR, []];
+    case "sharpen-brush":
+      return [SHARPEN, []];
+    default: {
+      // Recolour: the secondary colour, or the one under the first dab, becomes the primary.
+      const p = app.primary;
+      let ref = [app.secondary.r / 255, app.secondary.g / 255, app.secondary.b / 255];
+      if (s.sampleOnce) {
+        const px = readRect(doc, (idx) => read.tile(idx), { x: Math.max(0, Math.min(doc.width - 1, Math.floor(x))), y: Math.max(0, Math.min(doc.height - 1, Math.floor(y))), w: 1, h: 1 });
+        if (px[3]) ref = [px[0] / px[3], px[1] / px[3], px[2] / px[3]];
+      }
+      return [RECOLOR, [p.r / 255, p.g / 255, p.b / 255, s.tolerance, ref[0], ref[1], ref[2], 0]];
+    }
+  }
+}
 
 /** The red-eye effect: red that stands out from green and blue loses it, and the pupil darkens. */
 const RED_EYE = `vec4 effect(vec4 c, ivec2 g) {
@@ -84,7 +205,7 @@ export class RetouchStroke {
 
   /** The source is `shift` away from the brush (clone and healing); null when the stroke has none. */
   get shift(): [number, number] | null {
-    return this.target && this.tool !== "red-eye" ? this.target.shift : null;
+    return this.target && !IN_PLACE.has(this.tool) ? this.target.shift : null;
   }
 
   /**
@@ -114,16 +235,17 @@ export class RetouchStroke {
     }
     settle(doc);
     const own = new Snapshot(doc, layer, false);
-    const read = s.sampleAll && tool !== "red-eye" ? new Snapshot(doc, layer, true) : own;
+    const read = s.sampleAll && !IN_PLACE.has(tool) ? new Snapshot(doc, layer, true) : own;
     let target: ShiftTarget | null = null;
     let session: StrokeSession;
     if (tool === "spot-heal") {
       // Shown as a dark wash while painting; healed when the stroke ends.
       session = new StrokeSession(doc, layer.id, 1, [0.12, 0.1, 0.16, 0.55], 1, dabs(s));
     } else {
-      target = new ShiftTarget(read, tool === "red-eye" ? RED_EYE : undefined);
+      const [effect, values] = IN_PLACE.has(tool) ? inPlace(doc, tool, s, read, x, y) : [undefined, []];
+      target = new ShiftTarget(read, effect);
       target.shift = shift;
-      target.values = [s.darken];
+      target.values = values;
       session = new StrokeSession(doc, layer.id, 3, [0, 0, 0, 1], s.opacity, dabs(s), false, target.tile);
     }
     const stroke = new RetouchStroke(tool, doc, session, target, own, read, s);

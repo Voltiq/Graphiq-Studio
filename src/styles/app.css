@@ -557,7 +557,14 @@ button {
 .viewport.tool-clone,
 .viewport.tool-heal,
 .viewport.tool-spot-heal,
-.viewport.tool-red-eye {
+.viewport.tool-red-eye,
+.viewport.tool-recolor,
+.viewport.tool-dodge,
+.viewport.tool-burn,
+.viewport.tool-sponge,
+.viewport.tool-smudge,
+.viewport.tool-blur-brush,
+.viewport.tool-sharpen-brush {
   cursor: none;
 }
 

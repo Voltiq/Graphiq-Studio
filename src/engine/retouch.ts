@@ -58,7 +58,11 @@ export class Snapshot {
   }
 }
 
-/** Per-pixel effect: GLSL for `vec4 effect(vec4 c, ivec2 g)`, c premultiplied at image pixel g. */
+/**
+ * Per-pixel effect: GLSL for `vec4 effect(vec4 c, ivec2 g)`, c premultiplied at image pixel g (read from
+ * g + u_shift). It may read neighbours with `fetchAt(g + u_shift + d)` up to a tile away, and has the
+ * values `u_v` and `u_w`.
+ */
 export const NO_EFFECT = "vec4 effect(vec4 c, ivec2 g) { return c; }";
 
 const programs = new Map<string, Program>();
@@ -72,10 +76,7 @@ function program(effect: string): Program {
     `#version 300 es
 precision highp float;
 precision highp int;
-uniform sampler2D u_t0;
-uniform sampler2D u_t1;
-uniform sampler2D u_t2;
-uniform sampler2D u_t3;
+${[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => `uniform sampler2D u_t${i};`).join("\n")}
 uniform ivec2 u_base;
 uniform ivec2 u_origin;
 uniform ivec2 u_shift;
@@ -85,22 +86,34 @@ uniform vec4 u_v;
 uniform vec4 u_w;
 out vec4 o;
 const int T = ${T};
+// The snapshot at image pixel g (clamped to the canvas): read from the 3 × 3 tiles round the source.
 vec4 fetchAt(ivec2 g) {
-  if (g.x < 0 || g.y < 0 || g.x >= u_canvas.x || g.y >= u_canvas.y) return vec4(0.0);
+  g = clamp(g, ivec2(0), u_canvas - 1);
   ivec2 l = g - u_base;
-  int k = (l.x >= T ? 1 : 0) + (l.y >= T ? 2 : 0);
+  ivec2 t = l / T;
+  if (l.x < 0 || l.y < 0 || t.x > 2 || t.y > 2) return vec4(0.0);
+  int k = t.y * 3 + t.x;
   if ((u_has & (1 << k)) == 0) return vec4(0.0);
-  ivec2 q = l - ivec2(k & 1, k >> 1) * T;
+  ivec2 q = l - t * T;
   if (k == 0) return texelFetch(u_t0, q, 0);
   if (k == 1) return texelFetch(u_t1, q, 0);
   if (k == 2) return texelFetch(u_t2, q, 0);
-  return texelFetch(u_t3, q, 0);
+  if (k == 3) return texelFetch(u_t3, q, 0);
+  if (k == 4) return texelFetch(u_t4, q, 0);
+  if (k == 5) return texelFetch(u_t5, q, 0);
+  if (k == 6) return texelFetch(u_t6, q, 0);
+  if (k == 7) return texelFetch(u_t7, q, 0);
+  return texelFetch(u_t8, q, 0);
+}
+// Out of the canvas reads nothing when cloning from past the edge.
+vec4 fetchSource(ivec2 g) {
+  return (g.x < 0 || g.y < 0 || g.x >= u_canvas.x || g.y >= u_canvas.y) ? vec4(0.0) : fetchAt(g);
 }
 ${effect}
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   ivec2 g = u_origin + p;
-  o = effect(fetchAt(g + u_shift), g);
+  o = effect(fetchSource(g + u_shift), g);
 }`,
   );
   programs.set(effect, p);
@@ -141,15 +154,13 @@ export class ShiftTarget {
     const r = doc.tileRect(idx);
     const sx = r.x + this.shift[0];
     const sy = r.y + this.shift[1];
-    const bx = Math.floor(sx / T);
-    const by = Math.floor(sy / T);
-    // The (up to) four tiles the moved tile reads from.
-    const tiles = [
-      [bx, by],
-      [bx + 1, by],
-      [bx, by + 1],
-      [bx + 1, by + 1],
-    ].map(([tx, ty]) => (tx < 0 || ty < 0 || tx >= doc.cols || ty >= doc.rows ? null : this.snap.tile(ty * doc.cols + tx)));
+    // The 3 × 3 tiles round where the moved tile starts: it reads from the middle four, and effects
+    // that look at neighbours reach into the rest.
+    const bx = Math.floor(sx / T) - 1;
+    const by = Math.floor(sy / T) - 1;
+    const tiles: (WebGLTexture | null)[] = [];
+    for (let ty = by; ty < by + 3; ty++)
+      for (let tx = bx; tx < bx + 3; tx++) tiles.push(tx < 0 || ty < 0 || tx >= doc.cols || ty >= doc.rows ? null : this.snap.tile(ty * doc.cols + tx));
     const p = program(this.effect);
     gl.useProgram(p.program);
     gl.bindVertexArray(quad);
@@ -175,7 +186,7 @@ export class ShiftTarget {
     if (p.u.u_v) gl.uniform4f(p.u.u_v, v[0], v[1], v[2], v[3]);
     if (p.u.u_w) gl.uniform4f(p.u.u_w, v[4], v[5], v[6], v[7]);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 9; i++) {
       gl.activeTexture(gl.TEXTURE0 + i);
       gl.bindTexture(gl.TEXTURE_2D, null);
     }

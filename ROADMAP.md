@@ -202,7 +202,7 @@ size; wider ones at a reduced size, which matches an exact Gaussian to within on
 - [x] Gradient (`G`): linear, radial, angle, reflected, diamond, conical; editable stops; right drag reverses
 - [x] Clone stamp (`L`, `Ctrl+click` source, aligned), Healing brush, Spot healing (content-aware patch
       from the surroundings), Patch, Red-eye
-- [ ] Recolor (`R`), Dodge / Burn / Sponge, Smudge, Blur / Sharpen brush
+- [x] Recolor (`R`), Dodge / Burn / Sponge, Smudge, Blur / Sharpen brush
 - [ ] Brush engine: tip shapes (round, square, textured, image tips), angle and roundness, scatter, jitter
       (size, angle, colour), spacing, dual brush, wet edges, brush presets panel; Windows Ink and Wintab pressure,
       tilt
@@ -211,6 +211,11 @@ size; wider ones at a reduced size, which matches an exact Gaussian to within on
 - [ ] Shapes (`O` twice, `A` cycles shape): rectangle, rounded rectangle, ellipse, polygon, star, arrow, line
       (`O`) with caps; fill and stroke; editable shape layers
 - [ ] Pen tool: Bézier paths, convert to selection, stroke and fill paths, Paths panel
+
+**Measured for v0.5.2** (8000 × 6000, test build, real input): dodge, burn, sponge, recolour, blur and
+sharpen strokes keep a 7 ms median frame, p95 7 ms, with one slow frame (about 0.1 s) the first time the
+blur or sharpen brush is used; letting go makes the step in under 0.05 s. Smudging keeps a 7 ms median
+frame, p95 8 ms at 40 px and 15 ms at 300 px.
 
 **Measured for v0.5.1** (8000 × 6000, test build, real input): painting with the clone stamp keeps a 7 ms
 median frame, p95 7–8 ms. Letting go of a healing stroke heals it in 0.09 s, spot healing (finding the

@@ -11,7 +11,7 @@ import { useSyncExternalStore } from "react";
 import type { Doc } from "../engine/document";
 import type { SelectMode } from "../engine/selection";
 
-export type ToolId = "move-pixels" | "move-selection" | "select-rect" | "select-lasso" | "select-ellipse" | "magic-wand" | "brush" | "pencil" | "eraser" | "paint-bucket" | "gradient" | "clone" | "spot-heal" | "heal" | "patch" | "red-eye" | "picker" | "pan" | "zoom";
+export type ToolId = "move-pixels" | "move-selection" | "select-rect" | "select-lasso" | "select-ellipse" | "magic-wand" | "brush" | "pencil" | "eraser" | "paint-bucket" | "gradient" | "clone" | "spot-heal" | "heal" | "patch" | "red-eye" | "recolor" | "dodge" | "burn" | "sponge" | "smudge" | "blur-brush" | "sharpen-brush" | "picker" | "pan" | "zoom";
 
 export const SELECT_TOOLS: ToolId[] = ["select-rect", "select-lasso", "select-ellipse", "magic-wand"];
 export const isSelectTool = (tool: ToolId) => SELECT_TOOLS.includes(tool);
@@ -87,6 +87,14 @@ export interface RetouchSettings extends BrushSettings {
   sampleAll: boolean;
   /** Red-eye: how much darker the pupil gets, 0–1. */
   darken: number;
+  /** Dodge and burn: the tones they work on most. */
+  range: "shadows" | "midtones" | "highlights";
+  /** Sponge: adds colour instead of taking it away. */
+  saturate: boolean;
+  /** Recolour: how far a colour may be from the one replaced, 0–1. */
+  tolerance: number;
+  /** Recolour: replace the colour under the first dab, not the secondary colour. */
+  sampleOnce: boolean;
 }
 
 export type ThemeChoice = "dark" | "light" | "system";
@@ -106,7 +114,19 @@ export const DEFAULT_PREFS: Prefs = { theme: "dark", accent: "#6457f0", checkUpd
 
 const DEFAULT_BRUSH: BrushSettings = { size: 24, hardness: 0.8, opacity: 1, flow: 1, spacing: 0.12, smoothing: 0.2, pressureSize: true, pressureFlow: false };
 
-const DEFAULT_RETOUCH: RetouchSettings = { ...DEFAULT_BRUSH, hardness: 0.5, size: 60, aligned: true, sampleAll: false, darken: 0.5, pressureSize: false };
+const DEFAULT_RETOUCH: RetouchSettings = {
+  ...DEFAULT_BRUSH,
+  hardness: 0.5,
+  size: 60,
+  aligned: true,
+  sampleAll: false,
+  darken: 0.5,
+  pressureSize: false,
+  range: "midtones",
+  saturate: false,
+  tolerance: 0.4,
+  sampleOnce: false,
+};
 
 const DEFAULT_BUCKET: BucketSettings = { tolerance: 0.35, global: false, sampleImage: false, opacity: 1 };
 const DEFAULT_GRADIENT: GradientSettings = {
@@ -145,6 +165,13 @@ const savedTools = load(TOOLS_KEY, {
   heal: DEFAULT_RETOUCH,
   spotHeal: { ...DEFAULT_RETOUCH, size: 40, hardness: 0.7 },
   redEye: { ...DEFAULT_RETOUCH, size: 30, hardness: 0.6 },
+  recolor: { ...DEFAULT_RETOUCH, size: 40, hardness: 0.7 },
+  dodge: { ...DEFAULT_RETOUCH, opacity: 0.5 },
+  burn: { ...DEFAULT_RETOUCH, opacity: 0.5 },
+  sponge: { ...DEFAULT_RETOUCH, opacity: 0.5 },
+  smudge: { ...DEFAULT_RETOUCH, size: 40, opacity: 0.5 },
+  blurBrush: { ...DEFAULT_RETOUCH, opacity: 0.5 },
+  sharpenBrush: { ...DEFAULT_RETOUCH, opacity: 0.5 },
 });
 
 export const app = {
@@ -169,6 +196,13 @@ export const app = {
   heal: { ...DEFAULT_RETOUCH, ...savedTools.heal } as RetouchSettings,
   spotHeal: { ...DEFAULT_RETOUCH, ...savedTools.spotHeal } as RetouchSettings,
   redEye: { ...DEFAULT_RETOUCH, ...savedTools.redEye } as RetouchSettings,
+  recolor: { ...DEFAULT_RETOUCH, ...savedTools.recolor } as RetouchSettings,
+  dodge: { ...DEFAULT_RETOUCH, ...savedTools.dodge } as RetouchSettings,
+  burn: { ...DEFAULT_RETOUCH, ...savedTools.burn } as RetouchSettings,
+  sponge: { ...DEFAULT_RETOUCH, ...savedTools.sponge } as RetouchSettings,
+  smudge: { ...DEFAULT_RETOUCH, ...savedTools.smudge } as RetouchSettings,
+  blurBrush: { ...DEFAULT_RETOUCH, ...savedTools.blurBrush } as RetouchSettings,
+  sharpenBrush: { ...DEFAULT_RETOUCH, ...savedTools.sharpenBrush } as RetouchSettings,
   /** Quick mask: the selection shows as a red tint and painting edits it. */
   quickMask: false,
   prefs: load(PREFS_KEY, DEFAULT_PREFS),
@@ -205,6 +239,13 @@ function persist() {
         heal: app.heal,
         spotHeal: app.spotHeal,
         redEye: app.redEye,
+        recolor: app.recolor,
+        dodge: app.dodge,
+        burn: app.burn,
+        sponge: app.sponge,
+        smudge: app.smudge,
+        blurBrush: app.blurBrush,
+        sharpenBrush: app.sharpenBrush,
       }),
     );
   } catch {
@@ -234,7 +275,20 @@ export function paintSettings(tool = app.tool): BrushSettings | null {
 
 /** The settings of the retouch tool in use, if it is one. */
 export function retouchSettings(tool = app.tool): RetouchSettings | null {
-  return tool === "clone" ? app.clone : tool === "heal" ? app.heal : tool === "spot-heal" ? app.spotHeal : tool === "red-eye" ? app.redEye : null;
+  const map: Partial<Record<ToolId, RetouchSettings>> = {
+    clone: app.clone,
+    heal: app.heal,
+    "spot-heal": app.spotHeal,
+    "red-eye": app.redEye,
+    recolor: app.recolor,
+    dodge: app.dodge,
+    burn: app.burn,
+    sponge: app.sponge,
+    smudge: app.smudge,
+    "blur-brush": app.blurBrush,
+    "sharpen-brush": app.sharpenBrush,
+  };
+  return map[tool] ?? null;
 }
 
 export function rememberColor(c: Rgba) {

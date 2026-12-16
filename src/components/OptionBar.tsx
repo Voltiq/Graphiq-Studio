@@ -15,6 +15,8 @@ import { gradientCss, kindIcon } from "./GradientEditor";
 import { Button, IconButton } from "./ui/Button";
 import { Checkbox, NumberField, Segmented, Slider } from "./ui/Controls";
 
+const TONE_TOOLS = ["recolor", "dodge", "burn", "sponge", "smudge", "blur-brush", "sharpen-brush"] as const;
+
 const MODES: { value: SelectMode; icon: typeof Square; label: string; keys: string }[] = [
   { value: "replace", icon: Square, label: "Replace", keys: "" },
   { value: "add", icon: SquaresUnite, label: "Add (union)", keys: "Ctrl" },
@@ -58,6 +60,8 @@ export function OptionBar() {
   const doc = activeDoc();
   // The red-eye tool has only a size; spot healing a size and hardness.
   const simple = a.tool === "red-eye" || a.tool === "spot-heal";
+  // The tone brushes change the pixels in place: a size, hardness and strength, then their own options.
+  const tone = (TONE_TOOLS as readonly string[]).includes(a.tool);
   const set = (patch: Partial<NonNullable<typeof s>>) => {
     Object.assign(s!, patch);
     bump();
@@ -100,7 +104,19 @@ export function OptionBar() {
               <output className="opt-value">{pct(s.hardness)}</output>
             </Opt>
           )}
-          {a.tool !== "pencil" && !simple && (
+          {tone && (
+            <>
+              <Opt label={t("Hardness")}>
+                <Slider className="opt-slider" label={t("Hardness")} value={Math.round(s.hardness * 100)} min={0} max={100} defaultValue={50} format={(v) => `${v}%`} onChange={(v) => set({ hardness: v / 100 })} />
+                <output className="opt-value">{pct(s.hardness)}</output>
+              </Opt>
+              <Opt label={a.tool === "dodge" || a.tool === "burn" ? t("Exposure") : t("Strength")}>
+                <Slider className="opt-slider" label={t("Strength")} value={Math.round(s.opacity * 100)} min={1} max={100} defaultValue={50} format={(v) => `${v}%`} onChange={(v) => set({ opacity: v / 100 })} />
+                <output className="opt-value">{pct(s.opacity)}</output>
+              </Opt>
+            </>
+          )}
+          {a.tool !== "pencil" && !simple && !tone && (
             <>
               <Opt label={t("Hardness")}>
                 <Slider className="opt-slider" label={t("Hardness")} value={Math.round(s.hardness * 100)} min={0} max={100} defaultValue={80} format={(v) => `${v}%`} onChange={(v) => set({ hardness: v / 100 })} />
@@ -139,7 +155,47 @@ export function OptionBar() {
                   {t("Aligned")}
                 </Checkbox>
               )}
-              {a.tool !== "red-eye" && (
+              {(a.tool === "dodge" || a.tool === "burn") && (
+                <Opt label={t("Range")}>
+                  <Segmented
+                    size="compact"
+                    label={t("Tonal range")}
+                    value={rs.range}
+                    onChange={(range) => ((rs.range = range), bump())}
+                    options={[
+                      { value: "shadows", label: t("Shadows") },
+                      { value: "midtones", label: t("Midtones") },
+                      { value: "highlights", label: t("Highlights") },
+                    ]}
+                  />
+                </Opt>
+              )}
+              {a.tool === "sponge" && (
+                <Opt label={t("Mode")}>
+                  <Segmented
+                    size="compact"
+                    label={t("Sponge mode")}
+                    value={rs.saturate ? "saturate" : "desaturate"}
+                    onChange={(m) => ((rs.saturate = m === "saturate"), bump())}
+                    options={[
+                      { value: "desaturate", label: t("Desaturate") },
+                      { value: "saturate", label: t("Saturate") },
+                    ]}
+                  />
+                </Opt>
+              )}
+              {a.tool === "recolor" && (
+                <>
+                  <Opt label={t("Tolerance")}>
+                    <Slider className="opt-slider" label={t("Tolerance")} value={Math.round(rs.tolerance * 100)} min={1} max={100} defaultValue={40} format={(v) => `${v}%`} onChange={(v) => ((rs.tolerance = v / 100), bump())} />
+                    <output className="opt-value">{pct(rs.tolerance)}</output>
+                  </Opt>
+                  <Checkbox checked={rs.sampleOnce} onChange={(v) => ((rs.sampleOnce = v), bump())}>
+                    {t("Sample first dab")}
+                  </Checkbox>
+                </>
+              )}
+              {(a.tool === "clone" || a.tool === "heal" || a.tool === "spot-heal") && (
                 <Checkbox checked={rs.sampleAll} onChange={(v) => ((rs.sampleAll = v), bump())}>
                   {t("All layers")}
                 </Checkbox>
@@ -157,7 +213,23 @@ export function OptionBar() {
                     ? t("Ctrl+click where to copy from, then paint: the copy takes on the light and colour round it.")
                     : a.tool === "spot-heal"
                       ? t("Paint over a blemish: it's replaced from round it.")
-                      : t("Click a red pupil. The brush size is the pupil's.")}
+                      : a.tool === "red-eye"
+                        ? t("Click a red pupil. The brush size is the pupil's.")
+                        : a.tool === "recolor"
+                          ? rs.sampleOnce
+                            ? t("The colour under the first dab becomes the primary colour, keeping its shading.")
+                            : t("The secondary colour becomes the primary colour, keeping its shading.")
+                          : a.tool === "dodge"
+                            ? t("Lightens where you paint.")
+                            : a.tool === "burn"
+                              ? t("Darkens where you paint.")
+                              : a.tool === "sponge"
+                                ? t("Takes colour away, or adds it.")
+                                : a.tool === "smudge"
+                                  ? t("Drags colour along as you paint.")
+                                  : a.tool === "blur-brush"
+                                    ? t("Softens where you paint.")
+                                    : t("Crisps up edges where you paint.")}
               </span>
             </>
           )}

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.2 — 2026-12-16
+
+Brushes that work on the picture: recolour, dodge, burn, sponge, smudge, blur and sharpen.
+
+### Added
+- **Recolour** (`R`): paint to turn the secondary colour into the primary one, keeping its shading.
+  Tolerance says how near a colour must be; "Sample first dab" replaces the colour under the first dab
+  instead.
+- **Dodge** and **Burn** (`D`): lighten or darken where you paint, working mostly on the shadows,
+  midtones or highlights. Exposure sets how strongly.
+- **Sponge** (`D`): takes colour away where you paint, or adds it.
+- **Smudge** (`U`): drags colour along as you paint, like a finger through wet paint.
+- **Blur brush** and **Sharpen brush** (`U`): soften or crisp up where you paint.
+- Pressing a tool's key again cycles through the tools that share it, as before; the rail gains three
+  slots for them.
+
 ## 0.5.1 — 2026-12-16
 
 Retouch tools: clone, heal, patch and red-eye.

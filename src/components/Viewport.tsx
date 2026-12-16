@@ -16,6 +16,7 @@ import { selectCommands, selectEllipse, selectLasso, selectRect, selectWand } fr
 import type { SelectMode } from "../engine/selection";
 import { bucketFill, GradientDrag } from "../state/fill";
 import { insideSelection, PatchDrag, RetouchStroke, setSource, sourceMark } from "../state/retouch";
+import { SmudgeStroke } from "../state/smudge";
 import { invalidate, onViewChange, setView, stepAnimation, takeInvalidation, targetView, viewport, zoomStep } from "../state/viewport";
 
 const CHECKER = {
@@ -32,7 +33,7 @@ type Drag =
   | { kind: "polygon"; points: [number, number][]; mode: SelectMode; hover: [number, number] | null }
   | { kind: "xform"; op: XformOp; m0: Affine; box: Rect; start: [number, number]; float: Floating }
   | { kind: "gradient"; g: GradientDrag; end: [number, number] }
-  | { kind: "retouch"; r: RetouchStroke }
+  | { kind: "retouch"; r: RetouchStroke | SmudgeStroke }
   | { kind: "patch"; p: PatchDrag };
 
 /** Where a point on the move box is on screen, in device pixels. */
@@ -491,7 +492,7 @@ export function Viewport({ doc }: { doc: Doc }) {
         moveSource(d, ix, iy);
         return;
       }
-      const r = RetouchStroke.start(d, tool, ix, iy, rs);
+      const r = tool === "smudge" ? SmudgeStroke.start(d, ix, iy, rs) : RetouchStroke.start(d, tool, ix, iy, rs);
       if (!r) return;
       // Red-eye works on a click.
       if (tool === "red-eye") return r.end();
