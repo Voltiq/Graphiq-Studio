@@ -11,6 +11,7 @@
 
 import type { Doc, Stroke } from "./document";
 import { tilesStep, commit, selectionStep } from "./document";
+import { DAB_STRIDE, Dynamics, needsColour, PLAIN_SHAPE, reach, type BrushShape } from "./dynamics";
 import { bakeStroke, drawDabs, releaseStroke } from "./renderer";
 import { bakeMaskStroke } from "./selection";
 
@@ -110,13 +111,17 @@ export class StrokeSession {
   readonly stroke: Stroke;
   private path: DabPath;
   private lastPoint = { x: 0, y: 0, p: 1 };
+  private readonly dyn: Dynamics;
+  private readonly shape: BrushShape;
+  /** The pen's lean (degrees) at the last point. */
+  private tilt: [number, number] | null = null;
   /** The box the dabs so far cover, in image pixels. */
   private box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
 
   constructor(
     private doc: Doc,
     layerId: number,
-    mode: 1 | 2 | 3,
+    mode: 1 | 2 | 3 | 4,
     color: [number, number, number, number],
     opacity: number,
     private settings: DabSettings,
@@ -124,27 +129,56 @@ export class StrokeSession {
     mask = false,
     /** Mode 3: what the stroke moves the layer towards. */
     target?: (idx: number) => WebGLTexture | null,
+    /** The tip and its dynamics; a plain round tip without. */
+    shape?: BrushShape,
   ) {
-    this.stroke = { layerId: mask ? -1 : layerId, mode, color, opacity, tiles: new Map(), mask, target };
+    this.shape = settings.aliased ? PLAIN_SHAPE : (shape ?? PLAIN_SHAPE);
+    // Dabs of their own colours need a stroke that holds colour, not just coverage.
+    const own = mode === 1 && !mask && needsColour(this.shape);
+    this.stroke = {
+      layerId: mask ? -1 : layerId,
+      mode: own ? 4 : mode,
+      color,
+      opacity,
+      tiles: new Map(),
+      mask,
+      target,
+      rgba: own,
+      wet: this.shape.wet && mode === 1 && !mask,
+    };
     doc.stroke = this.stroke;
     this.path = new DabPath(settings);
+    this.dyn = new Dynamics(this.shape, [color[0], color[1], color[2]], (Math.random() * 2 ** 31) | 0);
   }
 
-  add(x: number, y: number, pressure: number) {
+  /** A point of the stroke, with the pen's pressure (0–1) and lean (degrees across and down, if known). */
+  add(x: number, y: number, pressure: number, tilt?: [number, number] | null) {
     this.lastPoint = { x, y, p: pressure };
+    if (tilt !== undefined) this.tilt = tilt;
     this.draw(this.path.add(x, y, pressure));
   }
 
-  private draw(dabs: number[]) {
-    if (!dabs.length) return;
-    for (let i = 0; i < dabs.length; i += 4) {
-      const r = dabs[i + 2] + 1;
+  private draw(path: number[]) {
+    if (!path.length) return;
+    const dabs = this.dyn.apply(path, this.tilt);
+    const k = reach(this.shape);
+    for (let i = 0; i < dabs.length; i += DAB_STRIDE) {
+      const r = dabs[i + 2] * k + 1;
       this.box.x0 = Math.min(this.box.x0, dabs[i] - r);
       this.box.y0 = Math.min(this.box.y0, dabs[i + 1] - r);
       this.box.x1 = Math.max(this.box.x1, dabs[i] + r);
       this.box.y1 = Math.max(this.box.y1, dabs[i + 1] + r);
     }
-    drawDabs(this.doc, this.stroke, new Float32Array(dabs), this.settings.hardness, this.settings.aliased);
+    const s = this.shape;
+    drawDabs(this.doc, this.stroke, dabs, {
+      hardness: this.settings.hardness,
+      aliased: this.settings.aliased,
+      tip: s.tip,
+      reach: k,
+      grain: s.grain,
+      grainScale: s.grainScale,
+      dual: s.dual,
+    });
   }
 
   /** Lays the last dabs (smoothing catches up with the pointer); `end` does this too. */

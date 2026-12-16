@@ -212,6 +212,11 @@ size; wider ones at a reduced size, which matches an exact Gaussian to within on
       (`O`) with caps; fill and stroke; editable shape layers
 - [ ] Pen tool: Bézier paths, convert to selection, stroke and fill paths, Paths panel
 
+**Measured for v0.5.3** (8000 × 6000, test build, real input): painting with every kind of tip keeps a
+7 ms median frame, p95 7–9 ms: a 300 px soft round, chalk (an image tip with grain), spatter and leaves
+(scatter and jitter, leaves with colour jitter), watercolour (wet edges) and stipple (a dual brush); the
+step is made under 0.05 s after letting go. Pressure and tilt from Wintab come in 0.5.4.
+
 **Measured for v0.5.2** (8000 × 6000, test build, real input): dodge, burn, sponge, recolour, blur and
 sharpen strokes keep a 7 ms median frame, p95 7 ms, with one slow frame (about 0.1 s) the first time the
 blur or sharpen brush is used; letting go makes the step in under 0.05 s. Smudging keeps a 7 ms median

@@ -91,7 +91,7 @@ export function getGpu(): Gpu {
   if (!gl) throw new Error("This PC's graphics don't support WebGL 2, which Graphiq Studio needs.");
   const quad = createQuad(gl);
 
-  // Dabs: the unit quad plus one vec4 per instance.
+  // Dabs: the unit quad plus three vec4s per instance.
   const dabVao = gl.createVertexArray()!;
   gl.bindVertexArray(dabVao);
   const qbuf = gl.createBuffer();
@@ -101,9 +101,12 @@ export function getGpu(): Gpu {
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   const dabBuffer = gl.createBuffer()!;
   gl.bindBuffer(gl.ARRAY_BUFFER, dabBuffer);
-  gl.enableVertexAttribArray(1);
-  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
-  gl.vertexAttribDivisor(1, 1);
+  // Per dab: place and size, shape, colour (DAB_STRIDE floats).
+  for (let i = 0; i < 3; i++) {
+    gl.enableVertexAttribArray(1 + i);
+    gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, 48, i * 16);
+    gl.vertexAttribDivisor(1 + i, 1);
+  }
   gl.bindVertexArray(null);
 
   const dab = (() => {
@@ -118,10 +121,12 @@ export function getGpu(): Gpu {
     gl.attachShader(p, fs);
     gl.bindAttribLocation(p, 0, "a_pos");
     gl.bindAttribLocation(p, 1, "a_dab");
+    gl.bindAttribLocation(p, 2, "a_shape");
+    gl.bindAttribLocation(p, 3, "a_color");
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`Brush program: ${gl.getProgramInfoLog(p)} ${gl.getShaderInfoLog(vs)} ${gl.getShaderInfoLog(fs)}`);
     const u: Record<string, WebGLUniformLocation> = {};
-    for (const name of ["u_offset", "u_target", "u_hardness", "u_aliased"]) {
+    for (const name of ["u_offset", "u_target", "u_hardness", "u_aliased", "u_reach", "u_tip", "u_tipTex", "u_grain", "u_grainScale", "u_dual", "u_rgba"]) {
       const loc = gl.getUniformLocation(p, name);
       if (loc) u[name] = loc;
     }

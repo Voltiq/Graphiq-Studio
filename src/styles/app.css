@@ -1330,8 +1330,13 @@ button {
   gap: var(--space-100);
 }
 
-.slider-field-row {
+.slider-field-row,
+.slider-field-inline {
   grid-template-columns: 6rem minmax(0, 1fr) auto;
+}
+
+.slider-field-inline .slider-field-num {
+  width: 4.5rem;
 }
 
 .slider-field-stack {
@@ -2489,4 +2494,186 @@ button {
   border-left: 4px solid transparent;
   border-bottom: 4px solid currentColor;
   opacity: 0.55;
+}
+
+/* ----- Brushes: the tip button, its settings, the presets panel ----- */
+
+.tip-button {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  height: 2rem;
+  padding: 0 var(--space-050) 0 var(--space-025);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--wash);
+  color: var(--text-1);
+  cursor: pointer;
+  transition: background var(--duration-short) var(--ease), border-color var(--duration-short) var(--ease);
+}
+.tip-button:hover,
+.tip-button.is-open {
+  border-color: var(--line-2);
+  background: var(--wash-2);
+}
+.tip-button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.tip-button svg {
+  color: var(--text-3);
+}
+.tip-button .tip-thumb {
+  width: 1.625rem;
+  height: 1.625rem;
+}
+
+.tip-thumb,
+.brush-preview {
+  display: block;
+  color: var(--text-1);
+}
+
+.brush-pop {
+  width: 21rem;
+}
+.brush-pop-preview {
+  flex-shrink: 0;
+  width: 100%;
+  height: 4.25rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-sunken);
+}
+.brush-pop-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-150);
+  min-height: 0;
+  padding: var(--space-150);
+  overflow-y: auto;
+}
+.brush-sec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-100);
+}
+.brush-sec-title {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.brush-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-100);
+}
+.brush-row-label {
+  color: var(--text-2);
+  font-size: 0.8125rem;
+}
+.brush-pop-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-100) var(--space-150);
+  border-top: 1px solid var(--line);
+}
+
+.tip-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(2.5rem, 1fr));
+  gap: var(--space-050);
+}
+.tip-choice {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 3px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: var(--wash);
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background var(--duration-short) var(--ease), border-color var(--duration-short) var(--ease), transform var(--duration-short) var(--ease);
+}
+.tip-choice:hover {
+  border-color: var(--line);
+}
+.tip-choice:active {
+  transform: translateY(1px);
+}
+.tip-choice.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.tip-choice:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.tip-choice .tip-thumb {
+  width: 100%;
+  height: 100%;
+}
+.tip-choice:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.brush-panel {
+  flex-shrink: 0;
+}
+.brush-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-050);
+  max-height: 13.5rem;
+  padding: 0 var(--space-075) var(--space-075);
+  overflow-y: auto;
+}
+.brush-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-050) var(--space-075);
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  cursor: pointer;
+  transition: background var(--duration-short) var(--ease), border-color var(--duration-short) var(--ease);
+}
+.brush-item:hover {
+  background: var(--wash);
+}
+.brush-item.is-on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.brush-item:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.brush-item .brush-preview {
+  width: 100%;
+  height: 1.75rem;
+}
+.brush-name {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.brush-rename {
+  min-width: 0;
+  padding: 1px 4px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 0.75rem;
+  outline: none;
 }

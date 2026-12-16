@@ -13,6 +13,7 @@ import { ImageDown } from "lucide-react";
 import { ColorPicker } from "./components/ColorPicker";
 import { CommandPalette } from "./components/CommandPalette";
 import { ExportDialog, LayerPropertiesDialog, NewImageDialog, QuestionDialog, ShortcutsDialog } from "./components/Dialogs";
+import { BrushPanel } from "./components/BrushPanel";
 import { HistogramPanel } from "./components/HistogramPanel";
 import { HistoryPanel } from "./components/HistoryPanel";
 import { LayersPanel } from "./components/LayersPanel";
@@ -398,6 +399,7 @@ export default function App() {
             </div>
             <ColorPicker />
           </section>
+          <BrushPanel />
           {doc ? (
             <>
               <HistogramPanel key={doc.id} doc={doc} />

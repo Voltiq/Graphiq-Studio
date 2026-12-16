@@ -151,6 +151,7 @@ body.is-resizing-rows * {
 .dock,
 .modal,
 .menu,
+.popover,
 .btn-default,
 .icon-btn-default,
 .connect-site-main,
@@ -925,6 +926,19 @@ body.is-resizing-rows * {
   border-radius: var(--r-lg);
   box-shadow: var(--sh-3), var(--inset-hi);
   outline: none;
+  animation: pop var(--duration-short) var(--ease);
+}
+
+.popover {
+  --fill: var(--surface-2);
+  position: fixed;
+  z-index: 790;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-3), var(--inset-hi);
+  outline: none;
+  overflow: hidden;
   animation: pop var(--duration-short) var(--ease);
 }
 

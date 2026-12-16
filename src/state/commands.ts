@@ -5,6 +5,7 @@
  * (paint.net/doc/latest/KeyboardMouseCommands.html).
  */
 
+import { defineTipFromSelection } from "./brushes";
 import { t } from "../lib/i18n";
 import { IN_TAURI, pickImages } from "../lib/api";
 import { activeDoc, app, bump, paintSettings, type ToolId } from "./app";
@@ -109,6 +110,7 @@ function commandList(): Command[] {
     { id: "edit.pasteImage", label: t("Paste into new image"), icon: "file-plus", keys: ["Ctrl+Alt+V"], run: () => void clip.paste("image") },
     { id: "edit.erase", label: t("Erase selection"), icon: "eraser", keys: ["Delete"], enabled: hasDoc, run: sel.erase },
     { id: "edit.fill", label: t("Fill selection"), icon: "paint-bucket", keys: ["Backspace"], enabled: hasDoc, run: () => sel.fill("primary") },
+    { id: "edit.defineTip", label: t("Make brush tip from selection"), icon: "brush", enabled: hasDoc, run: () => defineTipFromSelection(activeDoc()!) },
     { id: "edit.fillSecondary", label: t("Fill selection with the secondary colour"), keys: ["Shift+Backspace"], enabled: hasDoc, run: () => sel.fill("secondary") },
     { id: "edit.settings", label: t("Settings…"), icon: "settings", keys: ["Alt+X"], run: () => openDialog({ kind: "settings" }) },
 
@@ -245,7 +247,7 @@ export type MenuEntry = string | { label: string; icon: string; items: MenuEntry
 /** The menu bar: each menu lists command ids, "-" is a separator. */
 export const MENUS: { id: string; label: string; items: MenuEntry[] }[] = [
   { id: "file", label: "File", items: ["file.new", "file.open", "-", "file.export", "file.exportAs", "-", "file.close", "file.quit"] },
-  { id: "edit", label: "Edit", items: ["edit.undo", "edit.redo", "-", "edit.cut", "edit.copy", "edit.copyMerged", "edit.paste", "edit.pasteLayer", "edit.pasteImage", "-", "edit.erase", "edit.fill", "-", "color.swap", "-", "edit.settings"] },
+  { id: "edit", label: "Edit", items: ["edit.undo", "edit.redo", "-", "edit.cut", "edit.copy", "edit.copyMerged", "edit.paste", "edit.pasteLayer", "edit.pasteImage", "-", "edit.erase", "edit.fill", "-", "edit.defineTip", "-", "color.swap", "-", "edit.settings"] },
   {
     id: "select",
     label: "Select",

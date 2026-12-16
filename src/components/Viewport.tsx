@@ -256,8 +256,12 @@ export function Viewport({ doc }: { doc: Doc }) {
     const size = Math.max(1, (s.size * d.view.zoom) / viewport.dpr);
     el.style.display = "block";
     el.style.width = el.style.height = `${size}px`;
-    el.style.transform = `translate(${sx / viewport.dpr - size / 2}px, ${sy / viewport.dpr - size / 2}px)`;
+    // The outline follows the tip: square corners, and its angle and roundness when they're fixed.
+    const shape = (app.tool === "brush" || app.tool === "eraser") && "shape" in s ? s.shape : null;
+    const turn = shape && shape.angleMode === "fixed" ? ` rotate(${-shape.angle}deg) scaleY(${Math.max(0.05, shape.roundness)})` : "";
+    el.style.transform = `translate(${sx / viewport.dpr - size / 2}px, ${sy / viewport.dpr - size / 2}px)${turn}`;
     el.classList.toggle("is-tiny", size < 6);
+    el.classList.toggle("is-square", shape?.tip === "square");
   }
 
   /** The clone stamp's and healing brush's source, as a small cross where it is. */
@@ -543,15 +547,20 @@ export function Viewport({ doc }: { doc: Doc }) {
       pressureSize: s.pressureSize,
       pressureFlow: s.pressureFlow,
       aliased: tool === "pencil",
-    }, mask);
+    }, mask, undefined, tool === "pencil" ? undefined : s.shape);
     const label = mask ? t("Quick mask") : tool === "eraser" ? t("Eraser") : tool === "pencil" ? t("Pencil") : t("Paintbrush");
     const icon = mask ? "square-dashed" : tool === "eraser" ? "eraser" : tool === "pencil" ? "pencil" : "brush";
     drag.current = { kind: "paint", session, label, icon };
-    session.add(ix, iy, pressureOf(e.nativeEvent));
+    session.add(ix, iy, pressureOf(e.nativeEvent), tiltOf(e.nativeEvent));
   }
 
   function pressureOf(e: PointerEvent) {
     return e.pointerType === "mouse" || e.pressure === 0 ? 1 : e.pressure;
+  }
+
+  /** The pen's lean in degrees (across, down); null for a mouse or a pen that doesn't say. */
+  function tiltOf(e: PointerEvent): [number, number] | null {
+    return e.pointerType === "pen" && (e.tiltX || e.tiltY) ? [e.tiltX, e.tiltY] : null;
   }
 
   function pick(d: Doc, ix: number, iy: number) {
@@ -608,7 +617,7 @@ export function Viewport({ doc }: { doc: Doc }) {
     const events = typeof e.nativeEvent.getCoalescedEvents === "function" ? e.nativeEvent.getCoalescedEvents() : [e.nativeEvent];
     for (const ev of events.length ? events : [e.nativeEvent]) {
       const [ix, iy] = toImage(d.view, ...local(ev));
-      if (g.kind === "paint") g.session.add(ix, iy, pressureOf(ev));
+      if (g.kind === "paint") g.session.add(ix, iy, pressureOf(ev), tiltOf(ev));
       else if (g.kind === "retouch") g.r.add(ix, iy, pressureOf(ev));
       else if (g.kind === "lasso") {
         const last = g.points[g.points.length - 1];

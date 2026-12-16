@@ -9,7 +9,9 @@
  */
 
 import { BLEND_INDEX } from "./blend";
-import { bindFrame, getGpu, giveMaskTexture, presentFrame, T, takeMaskTexture, takeTileTexture } from "./context";
+import { bindFrame, getGpu, giveMaskTexture, giveTileTexture, presentFrame, T, takeMaskTexture, takeTileTexture } from "./context";
+import { DAB_STRIDE } from "./dynamics";
+import { tipImage } from "./tips";
 import { onFreeComposite, type Doc, type Layer, type Stroke } from "./document";
 import { bindTarget, createTexture, deleteTexture } from "./gl";
 import { drawSelection, FULL, type Selection } from "./selection";
@@ -122,6 +124,7 @@ function stackInto(doc: Doc, idx: number, passes: Pass[], target: WebGLTexture) 
     if (pass.strokeTex) {
       gl.uniform4f(u.u_strokeColor, ...pass.stroke!.color);
       gl.uniform1f(u.u_strokeOpacity, pass.stroke!.opacity);
+      gl.uniform1i(u.u_strokeWet, pass.stroke!.wet ? 1 : 0);
     }
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, pass.floatTex ?? null);
@@ -323,30 +326,99 @@ function blankTile(): WebGLTexture {
  * Draws dabs (x, y, radius, flow, in image pixels; four floats each) into the
  * stroke's coverage tiles. Returns the tiles touched.
  */
-export function drawDabs(doc: Doc, stroke: Stroke, dabs: Float32Array, hardness: number, aliased: boolean): number[] {
+/** How dabs are drawn: the tip and what breaks its paint up. */
+export interface DabStyle {
+  hardness: number;
+  /** Hard pixels, no anti-aliasing (the pencil). */
+  aliased?: boolean;
+  /** "round", "square" or an image tip's id. */
+  tip?: string;
+  /** How far past its radius a dab may reach. */
+  reach?: number;
+  grain?: number;
+  grainScale?: number;
+  dual?: number;
+}
+
+const tipTextures = new Map<string, WebGLTexture>();
+let blankTip: WebGLTexture | null = null;
+
+/** An image tip on the GPU (one channel, mipmapped so small dabs stay smooth); a blank one when there's none. */
+function tipTexture(id: string | null): WebGLTexture {
+  const { gl } = getGpu();
+  const make = (w: number, h: number, data: Uint8Array) => {
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, data);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    return tex;
+  };
+  const img = id ? tipImage(id) : null;
+  if (!img) return (blankTip ??= make(1, 1, new Uint8Array([0])));
+  let tex = tipTextures.get(id!);
+  if (!tex) {
+    tex = make(img.width, img.height, img.data);
+    tipTextures.set(id!, tex);
+  }
+  return tex;
+}
+
+/** Forgets an image tip's texture (the tip was removed). */
+export function dropTipTexture(id: string) {
+  const tex = tipTextures.get(id);
+  if (tex) getGpu().gl.deleteTexture(tex);
+  tipTextures.delete(id);
+}
+
+/**
+ * Draws dabs (DAB_STRIDE floats each, image pixels) into the stroke's tiles; returns the tiles drawn
+ * into. Coverage builds up in one-channel tiles, or colour in RGBA ones for a stroke in mode 4.
+ */
+export function drawDabs(doc: Doc, stroke: Stroke, dabs: Float32Array, style: DabStyle): number[] {
   const g = getGpu();
   const { gl } = g;
-  const n = dabs.length / 4;
+  const n = dabs.length / DAB_STRIDE;
   if (n === 0) return [];
+  const reach = style.reach ?? 1;
   // Which dabs land on which tile.
   const perTile = new Map<number, number[]>();
   for (let i = 0; i < n; i++) {
-    const x = dabs[i * 4];
-    const y = dabs[i * 4 + 1];
-    const r = dabs[i * 4 + 2] + 1.5;
+    const x = dabs[i * DAB_STRIDE];
+    const y = dabs[i * DAB_STRIDE + 1];
+    const r = dabs[i * DAB_STRIDE + 2] * reach + 1.5;
     for (const idx of doc.tilesIn(x - r, y - r, x + r, y + r)) {
       let list = perTile.get(idx);
       if (!list) perTile.set(idx, (list = []));
       list.push(i);
     }
   }
+  const tip = style.tip ?? "round";
+  const u = g.dab.u;
   gl.useProgram(g.dab.program);
   gl.bindVertexArray(g.dabVao);
   gl.enable(gl.BLEND);
-  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
-  gl.uniform2f(g.dab.u.u_target, T, T);
-  gl.uniform1f(g.dab.u.u_hardness, hardness);
-  gl.uniform1i(g.dab.u.u_aliased, aliased ? 1 : 0);
+  if (stroke.rgba) gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);
+  gl.uniform2f(u.u_target, T, T);
+  gl.uniform1f(u.u_hardness, style.hardness);
+  gl.uniform1i(u.u_aliased, style.aliased ? 1 : 0);
+  gl.uniform1f(u.u_reach, reach);
+  gl.uniform1i(u.u_tip, tip === "round" ? 0 : tip === "square" ? 1 : 2);
+  gl.uniform1f(u.u_grain, style.grain ?? 0);
+  gl.uniform1f(u.u_grainScale, style.grainScale ?? 24);
+  gl.uniform1f(u.u_dual, style.dual ?? 0);
+  gl.uniform1i(u.u_rgba, stroke.rgba ? 1 : 0);
+  gl.uniform1i(u.u_tipTex, 0);
+  const tipTex = tipTexture(tip === "round" || tip === "square" ? null : tip);
   gl.bindBuffer(gl.ARRAY_BUFFER, g.dabBuffer);
   const sel = doc.selection;
   for (const [idx, list] of perTile) {
@@ -354,7 +426,7 @@ export function drawDabs(doc: Doc, stroke: Stroke, dabs: Float32Array, hardness:
     if (sel && !sel.tiles[idx] && !stroke.mask) continue;
     let tex = stroke.tiles.get(idx);
     if (!tex) {
-      tex = takeMaskTexture();
+      tex = stroke.rgba ? takeTileTexture() : takeMaskTexture();
       bindTarget(gl, tex, T, T);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -362,14 +434,18 @@ export function drawDabs(doc: Doc, stroke: Stroke, dabs: Float32Array, hardness:
     } else {
       bindTarget(gl, tex, T, T);
     }
-    const data = new Float32Array(list.length * 4);
-    list.forEach((d, j) => data.set(dabs.subarray(d * 4, d * 4 + 4), j * 4));
+    // Bound after the target: making a texture binds it on the active unit.
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tipTex);
+    const data = new Float32Array(list.length * DAB_STRIDE);
+    list.forEach((d, j) => data.set(dabs.subarray(d * DAB_STRIDE, (d + 1) * DAB_STRIDE), j * DAB_STRIDE));
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
     const r = doc.tileRect(idx);
-    gl.uniform2f(g.dab.u.u_offset, r.x, r.y);
+    gl.uniform2f(u.u_offset, r.x, r.y);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, list.length);
     doc.dirty.add(idx);
   }
+  gl.bindTexture(gl.TEXTURE_2D, null);
   gl.disable(gl.BLEND);
   gl.bindVertexArray(null);
   return [...perTile.keys()];
@@ -395,6 +471,7 @@ export function bakeStroke(doc: Doc, stroke: Stroke): Map<number, Tile | null> {
   gl.uniform1i(u.u_strokeMode, stroke.mode);
   gl.uniform4f(u.u_strokeColor, ...stroke.color);
   gl.uniform1f(u.u_strokeOpacity, stroke.opacity);
+  gl.uniform1i(u.u_strokeWet, stroke.wet ? 1 : 0);
   gl.uniform1i(u.u_sel, 3);
   gl.uniform1i(u.u_strokeTarget, 5);
   const sel = doc.selection;
@@ -446,7 +523,7 @@ export function fillSelection(doc: Doc, layer: Layer, mode: 1 | 2, color: [numbe
 }
 
 export function releaseStroke(stroke: Stroke) {
-  for (const t of stroke.tiles.values()) giveMaskTexture(t);
+  for (const t of stroke.tiles.values()) (stroke.rgba ? giveTileTexture : giveMaskTexture)(t);
   stroke.tiles.clear();
 }
 

@@ -111,11 +111,23 @@ vec4 composite(vec4 back, vec4 src, int m, vec2 px) {
 }
 
 /**
- * A layer pixel with the stroke in progress applied: painted over it (mode 1), erased from it (2), or
- * moved towards the tool's own version of the pixel, the target (3: clone, heal, dodge and the like).
+ * A layer pixel with the stroke in progress applied: painted over it (mode 1), erased from it (2),
+ * moved towards the tool's own version of the pixel, the target (3: clone, heal, dodge and the like), or
+ * painted with the dabs' own colours (4: colour jitter).
  */
-vec4 applyStroke(vec4 layer, float coverage, int strokeMode, vec4 color, float opacity, vec4 target) {
-  float a = clamp(coverage, 0.0, 1.0) * opacity;
+vec4 applyStroke(vec4 layer, vec4 st, float sel, int strokeMode, vec4 color, float opacity, bool wet, vec4 target) {
+  // Wet edges: the paint pools where the coverage falls away, and is thinner where it's full.
+  float wetK = 1.0;
+  if (wet) {
+    float c = clamp(strokeMode == 4 ? st.a : st.r, 0.0, 1.0);
+    wetK = c > 0.0 ? 0.45 + 0.55 * 4.0 * c * (1.0 - c) : 1.0;
+  }
+  if (strokeMode == 4) {
+    // Dabs of their own colours: the tile holds the paint, premultiplied.
+    vec4 paint = st * (sel * opacity * wetK);
+    return paint + layer * (1.0 - paint.a);
+  }
+  float a = clamp(st.r, 0.0, 1.0) * sel * opacity * wetK;
   if (strokeMode == 2) return layer * (1.0 - a);
   if (strokeMode == 3) return layer + (target - layer) * a;
   float ca = a * color.a;
@@ -146,6 +158,7 @@ uniform int u_strokeMode;
 uniform vec4 u_strokeColor;
 uniform float u_strokeOpacity;
 uniform sampler2D u_strokeTarget;
+uniform bool u_strokeWet;
 uniform float u_opacity;
 uniform int u_mode;
 uniform vec2 u_origin;
@@ -165,7 +178,7 @@ void main() {
     vec4 f = texelFetch(u_float, p, 0);
     src = f + src * (1.0 - f.a);
   }
-  if (u_strokeMode > 0) src = applyStroke(src, texelFetch(u_stroke, p, 0).r * selAt(p), u_strokeMode, u_strokeColor, u_strokeOpacity, u_strokeMode == 3 ? texelFetch(u_strokeTarget, p, 0) : src);
+  if (u_strokeMode > 0) src = applyStroke(src, texelFetch(u_stroke, p, 0), selAt(p), u_strokeMode, u_strokeColor, u_strokeOpacity, u_strokeWet, u_strokeMode == 3 ? texelFetch(u_strokeTarget, p, 0) : src);
   o = composite(back, src * u_opacity, u_mode, u_origin + v_px);
 }`;
 
@@ -180,6 +193,7 @@ uniform int u_strokeMode;
 uniform vec4 u_strokeColor;
 uniform float u_strokeOpacity;
 uniform sampler2D u_strokeTarget;
+uniform bool u_strokeWet;
 in vec2 v_uv;
 out vec4 o;
 ${BLEND_GLSL}
@@ -187,27 +201,35 @@ ${SEL_GLSL}
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   vec4 src = u_hasSrc ? texelFetch(u_src, p, 0) : vec4(0.0);
-  o = applyStroke(src, texelFetch(u_stroke, p, 0).r * selAt(p), u_strokeMode, u_strokeColor, u_strokeOpacity, u_strokeMode == 3 ? texelFetch(u_strokeTarget, p, 0) : src);
+  o = applyStroke(src, texelFetch(u_stroke, p, 0), selAt(p), u_strokeMode, u_strokeColor, u_strokeOpacity, u_strokeWet, u_strokeMode == 3 ? texelFetch(u_strokeTarget, p, 0) : src);
 }`;
 
 /**
- * Brush dabs, instanced: each instance is one dab (centre x, y, radius, flow) in
- * tile pixels. Coverage builds up in a one-channel stroke tile with
- * dst = src + dst·(1 − src), so overlapping dabs approach full coverage.
+ * Brush dabs, instanced: each instance is one dab (centre x, y, radius, flow in image pixels; angle and
+ * roundness; colour). Coverage builds up in a one-channel stroke tile with dst = src + dst·(1 − src), so
+ * overlapping dabs approach full coverage; a stroke whose dabs have colours of their own builds up
+ * premultiplied colour in an RGBA tile the same way.
  */
 export const DAB_VS = `#version 300 es
 in vec2 a_pos;
 in vec4 a_dab;
+in vec4 a_shape;
+in vec4 a_color;
 uniform vec2 u_offset;
 uniform vec2 u_target;
+uniform float u_reach;
 out vec2 v_px;
 flat out vec4 v_dab;
+flat out vec4 v_shape;
+flat out vec4 v_color;
 void main() {
-  float r = a_dab.z + 1.5;
+  float r = a_dab.z * u_reach + 1.5;
   vec2 c = a_dab.xy - u_offset;
   vec2 p = c - vec2(r) + a_pos * 2.0 * r;
   v_px = p;
   v_dab = vec4(c, a_dab.zw);
+  v_shape = a_shape;
+  v_color = a_color;
   gl_Position = vec4(p / u_target * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
@@ -215,24 +237,85 @@ export const DAB_FS = `#version 300 es
 precision highp float;
 uniform float u_hardness;
 uniform bool u_aliased;
+// 0 round, 1 square, 2 image
+uniform int u_tip;
+uniform sampler2D u_tipTex;
+uniform float u_grain;
+uniform float u_grainScale;
+uniform float u_dual;
+uniform bool u_rgba;
+uniform vec2 u_offset;
 in vec2 v_px;
 flat in vec4 v_dab;
+flat in vec4 v_shape;
+flat in vec4 v_color;
 out vec4 o;
+
+float hash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash(i), b = hash(i + vec2(1.0, 0.0)), c = hash(i + vec2(0.0, 1.0)), d = hash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+// The hardness falloff, by distance d from the centre of a tip of radius r.
+float falloff(float d, float r) {
+  float rr = max(r, 0.6);
+  float area = (r * r) / (rr * rr);
+  float edge = clamp(rr - d + 0.5, 0.0, 1.0);
+  float inner = rr * u_hardness;
+  float soft = u_hardness >= 0.995 ? 1.0 : 1.0 - smoothstep(inner, rr + 0.5, d);
+  return edge * soft * area;
+}
+
 void main() {
-  float d = length(v_px - v_dab.xy);
+  vec2 d = v_px - v_dab.xy;
   float r = v_dab.z;
   float cov;
   if (u_aliased) {
-    cov = d <= max(r, 0.5) ? 1.0 : 0.0;
+    cov = length(d) <= max(r, 0.5) ? 1.0 : 0.0;
   } else {
-    float rr = max(r, 0.6);
-    float area = (r * r) / (rr * rr);
-    float edge = clamp(rr - d + 0.5, 0.0, 1.0);
-    float inner = rr * u_hardness;
-    float soft = u_hardness >= 0.995 ? 1.0 : 1.0 - smoothstep(inner, rr + 0.5, d);
-    cov = edge * soft * area;
+    // Into the tip's own frame: turned by its angle (y is down in the image), squashed by its roundness.
+    float ca = cos(v_shape.x), sa = sin(v_shape.x);
+    vec2 q = vec2(d.x * ca - d.y * sa, d.x * sa + d.y * ca);
+    float round_ = max(v_shape.y, 0.05);
+    vec2 qs = vec2(q.x, q.y / round_);
+    if (u_tip == 0) {
+      cov = falloff(length(qs), r);
+    } else if (u_tip == 1) {
+      cov = falloff(max(abs(qs.x), abs(qs.y)), r);
+    } else {
+      vec2 uv = qs / (2.0 * max(r, 0.5)) + 0.5;
+      cov = (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) ? 0.0 : texture(u_tipTex, uv).r;
+    }
+    vec2 img = v_px + u_offset;
+    if (u_grain > 0.0) {
+      vec2 g = img / max(u_grainScale, 1.0);
+      float n = vnoise(g) * 0.55 + vnoise(g * 2.7 + 13.1) * 0.3 + vnoise(g * 7.3 + 5.7) * 0.15;
+      cov *= mix(1.0, smoothstep(0.25, 0.75, n), u_grain);
+    }
+    if (u_dual > 0.0) {
+      // A second tip's dots, scattered on a grid of cells its size: the paint shows only where they fall.
+      vec2 cell = floor(img / u_dual);
+      float m = 0.0;
+      for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++) {
+          vec2 c = cell + vec2(x, y);
+          vec2 centre = (c + vec2(hash(c), hash(c + 17.0))) * u_dual;
+          float rad = u_dual * (0.3 + 0.35 * hash(c + 31.0));
+          m = max(m, 1.0 - smoothstep(rad - 1.0, rad, length(img - centre)));
+        }
+      cov *= m;
+    }
   }
-  o = vec4(cov * v_dab.w);
+  float a = cov * v_dab.w;
+  o = u_rgba ? vec4(v_color.rgb, 1.0) * a : vec4(a);
 }`;
 
 /** Copies a texture (premultiplied), sampled with whatever filter it has. */

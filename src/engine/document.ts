@@ -37,8 +37,8 @@ export interface View {
 /** The stroke being painted: coverage tiles, shown live over its layer until it's baked in. */
 export interface Stroke {
   layerId: number;
-  /** 1 paints, 2 erases, 3 moves the layer towards `target`. */
-  mode: 1 | 2 | 3;
+  /** 1 paints, 2 erases, 3 moves the layer towards `target`, 4 paints dabs of their own colours. */
+  mode: 1 | 2 | 3 | 4;
   /** Straight RGBA, 0–1. */
   color: [number, number, number, number];
   opacity: number;
@@ -47,6 +47,10 @@ export interface Stroke {
   mask?: boolean;
   /** Mode 3: the tool's version of tile `idx` (premultiplied), made before it's drawn with; null where it has none. */
   target?: (idx: number) => WebGLTexture | null;
+  /** Mode 4: the tiles are RGBA (premultiplied paint), not one-channel coverage. */
+  rgba?: boolean;
+  /** Wet edges: the paint pools at the edge of the stroke. */
+  wet?: boolean;
 }
 
 /** Pixels being moved (see floating.ts): drawn over their layer until they're put down. */

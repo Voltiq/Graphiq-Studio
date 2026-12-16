@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.3 — 2026-12-16
+
+A brush engine: tips, dynamics, texture and presets.
+
+### Added
+- **Brush tips**: round, square, and image tips (chalk, charcoal, spatter, flat bristles, leaves), each
+  at any angle and roundness. The angle can stay fixed, follow the stroke, or follow the way the pen
+  leans.
+- **Make brush tip from selection** (Edit menu): the dark pixels of the selection become a tip of
+  their own, kept on this PC. Right-click one in the tip list to delete it.
+- **Dynamics**: scatter across the stroke, and size, angle, hue and brightness jitter.
+- **Texture**: paper grain showing through the paint, a dual brush that breaks the paint into a second
+  tip's dots, and wet edges, where the paint pools at the edge of the stroke.
+- **Brush settings**: the tip button at the start of the option bar opens them all, with a preview of
+  the stroke as you change them; spacing is there too.
+- **Brushes panel**: fourteen presets to start from (soft and hard round, airbrush, ink pen, square,
+  calligraphy, chalk, charcoal, spatter, flat bristles, leaves, watercolour, confetti, stipple). + saves
+  the brush as it is; right-click one of your own to rename or delete it.
+- The brush outline on the canvas takes the tip's shape, angle and roundness.
+
 ## 0.5.2 — 2026-12-16
 
 Brushes that work on the picture: recolour, dodge, burn, sponge, smudge, blur and sharpen.

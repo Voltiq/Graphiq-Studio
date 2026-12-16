@@ -3,10 +3,13 @@ import type { SelectMode } from "../engine/selection";
 import { formatZoom } from "../engine/view";
 import { icon } from "../lib/icons";
 import { t } from "../lib/i18n";
-import { activeDoc, app, bump, isSelectTool, paintSettings, retouchSettings, useApp } from "../state/app";
+import { activeDoc, app, bump, isSelectTool, paintSettings, retouchSettings, useApp, type BrushSettings } from "../state/app";
 import { TOOLS } from "../state/commands";
 import { actualSize, fit, onViewChange, zoomStep } from "../state/viewport";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { BrushSettingsPopover, TipThumb } from "./BrushSettings";
+import { cx } from "../lib/utils";
 import type { Doc } from "../engine/document";
 import { settle } from "../state/editor";
 import { openDialog } from "../state/dialogs";
@@ -33,6 +36,30 @@ const KIND_LABELS: Record<GradientKind, string> = {
   diamond: "Diamond",
   conical: "Conical",
 };
+
+/** The brush's tip, opening its settings: shape, dynamics, texture. */
+function TipButton({ s }: { s: BrushSettings }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        className={cx("tip-button", open && "is-open")}
+        aria-label={t("Brush settings")}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        data-tooltip={t("Tip, dynamics and texture")}
+        onClick={() => setOpen(!open)}
+      >
+        <TipThumb shape={s.shape} hardness={s.hardness} />
+        <ChevronDown size={12} aria-hidden="true" />
+      </button>
+      {open && ref.current && <BrushSettingsPopover s={s} anchor={ref.current} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
 
 /** The zoom, kept up to date as the view changes (which doesn't re-render the bar). */
 function ZoomValue({ doc }: { doc: Doc }) {
@@ -94,6 +121,7 @@ export function OptionBar() {
 
       {s && (
         <>
+          {(a.tool === "brush" || a.tool === "eraser") && <TipButton s={s} />}
           <Opt label={t("Size")}>
             <Slider className="opt-slider" label={t("Brush size")} value={s.size} min={1} max={a.tool === "pencil" ? 64 : 1000} gamma={2.6} onChange={(v) => set({ size: v })} format={(v) => `${v} px`} />
             <NumberField label={t("Brush size")} value={s.size} min={1} max={2000} suffix="px" width="4.75rem" onChange={(v) => set({ size: v })} />

@@ -6,6 +6,7 @@
  * bumped.
  */
 
+import { PLAIN_SHAPE, type BrushShape } from "../engine/dynamics";
 import type { GradientKind, GradientStop } from "../engine/gradient";
 import { useSyncExternalStore } from "react";
 import type { Doc } from "../engine/document";
@@ -77,6 +78,8 @@ export interface BrushSettings {
   smoothing: number;
   pressureSize: boolean;
   pressureFlow: boolean;
+  /** The tip and its dynamics (the brush and eraser; the pencil is always plain). */
+  shape: BrushShape;
 }
 
 /** The clone stamp's and healing tools' brush, and what they read. */
@@ -112,7 +115,12 @@ const TOOLS_KEY = "graphiq-studio.tools";
 
 export const DEFAULT_PREFS: Prefs = { theme: "dark", accent: "#6457f0", checkUpdates: true, gpuTileBudget: 3000 };
 
-const DEFAULT_BRUSH: BrushSettings = { size: 24, hardness: 0.8, opacity: 1, flow: 1, spacing: 0.12, smoothing: 0.2, pressureSize: true, pressureFlow: false };
+const DEFAULT_BRUSH: BrushSettings = { size: 24, hardness: 0.8, opacity: 1, flow: 1, spacing: 0.12, smoothing: 0.2, pressureSize: true, pressureFlow: false, shape: PLAIN_SHAPE };
+
+/** Saved brush settings over the defaults, the shape field by field (older saves have none). */
+function savedBrush(base: BrushSettings, saved: Partial<BrushSettings> | undefined): BrushSettings {
+  return { ...base, ...saved, shape: { ...PLAIN_SHAPE, ...base.shape, ...saved?.shape } };
+}
 
 const DEFAULT_RETOUCH: RetouchSettings = {
   ...DEFAULT_BRUSH,
@@ -185,8 +193,8 @@ export const app = {
   /** Which colour the picker edits (Paint.NET's C switches it). */
   activeColor: "primary" as "primary" | "secondary",
   recentColors: savedTools.recent,
-  brush: { ...DEFAULT_BRUSH, ...savedTools.brush },
-  eraser: { ...DEFAULT_BRUSH, ...savedTools.eraser },
+  brush: savedBrush(DEFAULT_BRUSH, savedTools.brush),
+  eraser: savedBrush(DEFAULT_BRUSH, savedTools.eraser),
   pencil: { ...DEFAULT_BRUSH, ...savedTools.pencil },
   select: Object.assign({ mode: "replace", antialias: true, lasso: "freehand" } as SelectSettings, savedTools.select),
   wand: Object.assign({ tolerance: 0.35, global: false, sampleImage: false } as WandSettings, savedTools.wand),
