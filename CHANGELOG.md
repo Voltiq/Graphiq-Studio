@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.1 — 2026-12-16
+
+### Fixed
+- Zooming and panning after the canvas had been still for a moment left the old picture on screen until the
+  next edit. The canvas now redraws at once.
+- Closing the window closed the images but left an empty window behind that couldn't be closed. The app now
+  quits.
+
+### Changed
+- A new app icon: a photo with a brush, in the same style as the other Studio apps.
+
 ## 0.3.0 — 2026-12-16
 
 Adjustments.

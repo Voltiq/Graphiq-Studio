@@ -64,7 +64,13 @@ export async function quit() {
   if (!(await closeAll())) return;
   if (IN_TAURI) {
     const { getCurrentWindow } = await import("@tauri-apps/api/window");
-    await getCurrentWindow().destroy();
+    try {
+      await getCurrentWindow().destroy();
+    } catch {
+      // The window must go whatever happens: an empty window that can't be closed is worse.
+      const { exit } = await import("@tauri-apps/plugin-process");
+      await exit(0);
+    }
   }
 }
 

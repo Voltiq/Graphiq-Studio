@@ -130,6 +130,9 @@ screen and nothing else happening, the marching ants cost under 1 % of one core.
 - [ ] Auto level (`Ctrl+Shift+L`), auto contrast, auto colour
 - [ ] Histogram panel (RGB, luminance, per channel), live under the pointer
 
+**Measured for v0.3.1** (test build, real input): a zoom, wheel or pan after the canvas has been idle
+draws in the next frame; closing the window ends the process within a second.
+
 **Measured for v0.3.0** (8000 × 6000, test build, real input, fitted on screen): dragging a Hue / Saturation
 slider keeps frames at the display's rate (median 7 ms, 95th percentile 8 ms) while the whole picture
 follows; OK 0.24 s, invert 0.23 s, undo and redo under 50 ms.

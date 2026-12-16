@@ -58,7 +58,8 @@ export function setView(doc: Doc, v: View, animate = false) {
     anim = null;
     doc.view = to;
   }
-  needsDraw = true;
+  // Wakes the frame loop too: it sleeps when nothing changes.
+  invalidate();
   listeners.forEach((l) => l());
 }
 
