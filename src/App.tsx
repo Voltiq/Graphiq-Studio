@@ -4,7 +4,7 @@ import { CurvesDialog } from "./components/CurvesDialog";
 import { LevelsDialog } from "./components/LevelsDialog";
 import { AdjustDialog } from "./components/AdjustDialog";
 import { ADJUST } from "./engine/adjust";
-import { FILTER } from "./engine/filter";
+import { FILTER } from "./engine/filters";
 import { FilterDialog } from "./components/FilterDialog";
 import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";

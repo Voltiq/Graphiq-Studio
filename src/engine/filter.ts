@@ -49,6 +49,12 @@ export interface Plan {
   cost: number;
   /** Reads the mipmapped picture (`pyr`, `lod`). */
   pyramid?: boolean;
+  /**
+   * What the mipmapped picture holds instead of the layer: GLSL defining `vec4 source(ivec2 q)` for an
+   * image pixel, premultiplied. It's kept at half-float precision where the GPU can, so it may hold
+   * linear light and values past 1 (highlights boosted before a lens blur spreads them).
+   */
+  source?: Pass;
 }
 
 export interface FilterContext {
@@ -57,7 +63,18 @@ export interface FilterContext {
   colours: ColourContext;
 }
 
-export type FilterId = "gaussianBlur" | "boxBlur" | "unsharpMask" | "highPass" | "shadowsHighlights";
+export type FilterId =
+  | "gaussianBlur"
+  | "boxBlur"
+  | "motionBlur"
+  | "radialBlur"
+  | "surfaceBlur"
+  | "lensBlur"
+  | "tiltShift"
+  | "unsharpMask"
+  | "smartSharpen"
+  | "highPass"
+  | "shadowsHighlights";
 
 export interface FilterDef {
   id: FilterId;
@@ -71,6 +88,8 @@ export interface FilterDef {
   defaultGroup?: string;
   /** Changes fully transparent pixels (renders, fills), so every tile in the selection changes. */
   touchesEmpty?: boolean;
+  /** Values that place a point, in percent of the canvas: clicking the canvas sets them. */
+  point?: { x: string; y: string };
   /** The passes for these values, or null when they change nothing. */
   plan(p: Params, ctx: FilterContext): Plan | null;
 }
@@ -121,6 +140,14 @@ vec4 prev(ivec2 q) {
   ivec2 lo = ivec2(u_prevRect.xy);
   return texelFetch(u_prev, clamp(q, lo, lo + ivec2(u_prevRect.zw) - 1) - lo, 0);
 }
+// The previous pass between its pixels, at an image position (centres at .5).
+vec4 prevl(vec2 p) {
+  vec2 f = p - 0.5;
+  vec2 b = floor(f);
+  vec2 w = f - b;
+  ivec2 i = ivec2(b);
+  return mix(mix(prev(i), prev(i + ivec2(1, 0)), w.x), mix(prev(i + ivec2(0, 1)), prev(i + ivec2(1, 1)), w.x), w.y);
+}
 // The last low pass, between its texels, at an image position.
 vec4 low(vec2 p) { return texture(u_low, p / (u_lowSize.xy * u_lowSize.z)); }
 vec4 lowTexel(ivec2 q) { return texelFetch(u_low, clamp(q, ivec2(0), ivec2(u_lowSize.xy) - 1), 0); }
@@ -161,6 +188,17 @@ function program(def: FilterDef | null, pass: Pass, final: boolean): Program {
   return p;
 }
 
+/** Averages `u_n` × `u_n` of a plan's `source` into each texel. */
+const SOURCE_SHRINK = `
+uniform float u_n;
+vec4 run() {
+  int n = int(u_n);
+  ivec2 at = P * n;
+  vec4 sum = vec4(0.0);
+  for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) sum += source(at + ivec2(x, y));
+  return sum / float(n * n);
+}`;
+
 /** Averages `u_n` × `u_n` pixels into each texel: the pyramid's full size. */
 const SHRINK: Pass = {
   key: "shrink",
@@ -197,6 +235,8 @@ export class FilterSession {
   private readonly float: boolean;
   private readonly content: boolean[];
   private pyramid: Surface | null = null;
+  private pyramidKey = "";
+  private pyramidFloat = false;
   private lowOut: Surface | null = null;
   private readonly temps = new Map<string, WebGLTexture>();
   private plan: Plan | null = null;
@@ -243,7 +283,7 @@ export class FilterSession {
     this.plan = this.def.plan(params, { width: this.doc.width, height: this.doc.height, colours: this.colours });
     this.params = { ...params };
     if (!this.plan) return;
-    if (this.plan.pyramid) this.buildPyramid();
+    if (this.plan.pyramid || this.plan.source) this.buildPyramid(this.plan.source);
     this.runLow(this.plan.low ?? []);
   }
 
@@ -323,27 +363,39 @@ export class FilterSession {
     });
   }
 
-  private buildPyramid() {
-    if (this.pyramid) return;
+  /** The mipmapped picture (or the plan's `source`), made again only when what it holds changes. */
+  private buildPyramid(source?: Pass) {
+    const key = source ? `${source.key}:${JSON.stringify(source.uniforms ?? {})}` : "layer";
+    if (this.pyramid && this.pyramidKey === key) return;
     const gl = this.gl;
     let n = 1;
     while (Math.max(this.doc.width, this.doc.height) / n > 4096) n *= 2;
     const w = Math.ceil(this.doc.width / n);
     const h = Math.ceil(this.doc.height / n);
-    gl.activeTexture(gl.TEXTURE0);
-    const tex = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGBA8, w, h);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    this.draw({ ...SHRINK, uniforms: { u_n: n } }, false, [0, 0, w, h], n, tex, null, undefined, true);
+    const float = !!source && this.float;
+    let tex = this.pyramid && this.pyramidFloat === float ? this.pyramid.tex : null;
+    if (this.pyramid && !tex) deleteTexture(gl, this.pyramid.tex);
+    // Unbound while it's drawn into.
+    this.pyramid = null;
+    if (!tex) {
+      gl.activeTexture(gl.TEXTURE0);
+      tex = gl.createTexture()!;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, float ? gl.RGBA16F : gl.RGBA8, w, h);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+    if (source) this.draw({ key: `pyr-${source.key}`, glsl: source.glsl + SOURCE_SHRINK, uniforms: { ...source.uniforms, u_n: n } }, false, [0, 0, w, h], n, tex, null);
+    else this.draw({ ...SHRINK, uniforms: { u_n: n } }, false, [0, 0, w, h], n, tex, null, undefined, true);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.bindTexture(gl.TEXTURE_2D, null);
     this.pyramid = { tex, w, h, scale: n };
+    this.pyramidKey = key;
+    this.pyramidFloat = float;
   }
 
   /** A texture for passes to hand on, kept for the session (by name and size). */
@@ -594,7 +646,7 @@ export function blur(r: number, box = false): Blur {
 }
 
 /** A plan that blurs, then makes the tile with `glsl` (which reads the blur as `BLURRED`). */
-function afterBlur(b: Blur, key: string, glsl: string, extra = 1): Plan {
+export function afterBlur(b: Blur, key: string, glsl: string, extra = 1): Plan {
   return {
     low: b.low,
     tile: [...b.tile, { key: `${key}-${b.way}`, glsl: glsl.split("BLURRED").join(b.at) }],
@@ -605,111 +657,79 @@ function afterBlur(b: Blur, key: string, glsl: string, extra = 1): Plan {
 }
 
 /** The blur alone as the plan (its last pass makes the tile). */
-function blurOnly(b: Blur): Plan {
+export function blurOnly(b: Blur): Plan {
   if (b.way === "full") return { low: [], tile: b.tile, reach: b.reach, cost: b.cost, pyramid: false };
   return afterBlur(b, "lowRead", "vec4 run() { return low(img); }");
 }
 
-const straight = `
+export const straight = `
 vec3 unpremul(vec4 c, vec3 fallback) { return c.a > 0.0 ? c.rgb / c.a : fallback; }`;
 
-export const FILTERS: FilterDef[] = [
-  {
-    id: "gaussianBlur",
-    name: "Gaussian blur",
-    icon: "droplet",
-    params: [{ key: "radius", label: "Radius", min: 0, max: 250, step: 0.1, default: 4, unit: "px" }],
-    plan: (p) => (p.radius < 0.2 ? null : blurOnly(blur(p.radius))),
-  },
-  {
-    id: "boxBlur",
-    name: "Box blur",
-    icon: "square-dashed",
-    params: [{ key: "radius", label: "Radius", min: 0, max: 250, step: 1, default: 5, unit: "px" }],
-    plan: (p) => (p.radius < 0.5 ? null : blurOnly(blur(p.radius, true))),
-  },
-  {
-    id: "unsharpMask",
-    name: "Unsharp mask",
-    icon: "focus",
-    params: [
-      { key: "amount", label: "Amount", min: 1, max: 500, default: 100, unit: "%" },
-      { key: "radius", label: "Radius", min: 0.1, max: 250, step: 0.1, default: 2, unit: "px" },
-      { key: "threshold", label: "Threshold", min: 0, max: 255, default: 0, unit: "levels" },
-    ],
-    plan: (p) =>
-      afterBlur(
-        blur(p.radius),
-        "usm",
-        `${straight}
+/** Taps along a line: `u_n` of them `u_step` apart along `u_dir`, centred, read with `read` (pxl or prevl). */
+export const line = (read: string) => `
+uniform vec2 u_dir;
+uniform float u_n;
+uniform float u_step;
 vec4 run() {
-  vec4 s = px(P);
-  if (s.a <= 0.0) return s;
-  vec3 c = s.rgb / s.a;
-  vec3 d = c - unpremul(BLURRED, c);
-  // Differences under the threshold are left alone, so flat areas and grain stay as they are.
-  vec3 k = u_threshold > 0.0 ? step(u_threshold / 255.0, abs(d)) : vec3(1.0);
-  return vec4(clamp(c + d * k * u_amount / 100.0, 0.0, 1.0) * s.a, s.a);
-}`,
-      ),
-  },
-  {
-    id: "highPass",
-    name: "High pass",
-    icon: "activity",
-    params: [{ key: "radius", label: "Radius", min: 0.1, max: 250, step: 0.1, default: 10, unit: "px" }],
-    plan: (p) =>
-      afterBlur(
-        blur(p.radius),
-        "highPass",
-        `${straight}
-vec4 run() {
-  vec4 s = px(P);
-  if (s.a <= 0.0) return s;
-  vec3 c = s.rgb / s.a;
-  return vec4(clamp(c - unpremul(BLURRED, c) + 0.5, 0.0, 1.0) * s.a, s.a);
-}`,
-      ),
-  },
-  {
-    id: "shadowsHighlights",
-    name: "Shadows / highlights",
-    icon: "sun-moon",
-    params: [
-      { key: "shadows", label: "Shadows", min: 0, max: 100, default: 35, unit: "%" },
-      { key: "highlights", label: "Highlights", min: 0, max: 100, default: 0, unit: "%" },
-      { key: "radius", label: "Radius", min: 0, max: 250, step: 1, default: 30, unit: "px" },
-      { key: "colour", label: "Colour", min: -100, max: 100, default: 20, bipolar: true },
-    ],
-    plan: (p) => {
-      if (p.shadows <= 0 && p.highlights <= 0) return null;
-      // The tones are worked out from the neighbourhood (a blur `radius` wide) and the change applied to
-      // each pixel, so detail keeps its contrast; with no radius, pixel by pixel.
-      const glsl = `${straight}
-vec4 run() {
-  vec4 s = px(P);
-  if (s.a <= 0.0) return s;
-  vec3 c = s.rgb / s.a;
-  float l = luma(c);
-  float m = luma(unpremul(BLURRED, c));
-  float lift = pow(m, 1.0 / (1.0 + 1.5 * u_shadows / 100.0));
-  float fall = 1.0 - pow(1.0 - m, 1.0 / (1.0 + 1.5 * u_highlights / 100.0));
-  float n = mix(m, lift, 1.0 - smoothstep(0.0, 0.65, m));
-  n = mix(n, fall, smoothstep(0.35, 1.0, m));
-  float t = clamp(l + n - m, 0.0, 1.0);
-  if (l < 1e-4) return vec4(vec3(t) * s.a, s.a);
-  vec3 v = c * (t / l);
-  v = mix(vec3(t), v, 1.0 + u_colour / 100.0 * min(1.0, abs(t - l) * 4.0));
-  return vec4(clamp(v, 0.0, 1.0) * s.a, s.a);
+  int n = int(u_n);
+  vec4 sum = vec4(0.0);
+  for (int i = 0; i < n; i++) sum += ${read}(img + u_dir * (float(i) - (u_n - 1.0) * 0.5) * u_step);
+  return sum / u_n;
 }`;
-      if (p.radius < 0.5) return { tile: [{ key: "sh-pixel", glsl: glsl.split("BLURRED").join("s") }], reach: 0, cost: 2 };
-      return afterBlur(blur(p.radius / 2), "sh", glsl, 2);
-    },
-  },
-];
 
-export const FILTER: Record<FilterId, FilterDef> = Object.fromEntries(FILTERS.map((d) => [d.id, d])) as Record<FilterId, FilterDef>;
+/**
+ * The picture averaged over a disc (or a polygon of `blades` sides, turned by `turn` radians) of radius
+ * `r` round `p`: `u_n` samples on a golden-angle spiral. Each comes from `tap(p, gap)`, premultiplied
+ * linear light averaged over about the gap between samples; the average goes back to sRGB.
+ */
+export const DISC = `
+uniform float u_n;
+vec4 disc(vec2 p, float r, float blades, float turn) {
+  int n = int(u_n);
+  float gap = r * sqrt(3.14159265 / u_n);
+  vec4 sum = vec4(0.0);
+  for (int i = 0; i < n; i++) {
+    float a = float(i) * 2.39996323 + turn;
+    float d = sqrt((float(i) + 0.5) / u_n) * r;
+    if (blades > 2.5) {
+      float seg = 6.28318531 / blades;
+      float m = mod(a - turn, seg) - seg * 0.5;
+      d *= cos(seg * 0.5) / cos(m);
+    }
+    sum += tap(p + d * vec2(cos(a), sin(a)), gap);
+  }
+  sum /= u_n;
+  if (sum.a <= 0.0) return vec4(0.0);
+  vec3 c = toSrgb(clamp(sum.rgb / sum.a, 0.0, 1.0));
+  return vec4(c * sum.a, sum.a);
+}`;
 
-export function filterDefaults(d: FilterDef): Params {
-  return Object.fromEntries(d.params.map((p) => [p.key, p.default]));
-}
+/** A disc's taps from the mipmapped `source`, at the level that averages over the gap. */
+export const PYR_TAP = `
+vec4 tap(vec2 p, float gap) { return pyr(p, max(0.0, log2(max(gap, 1e-3) / u_pyrSize.z))); }`;
+
+/** A disc's taps straight from the layer, for small discs that need every pixel. */
+export const PX_TAP = `
+vec4 tap(vec2 p, float gap) {
+  vec4 s = pxl(p);
+  return vec4(toLinear(unpremul(s, vec3(0.0))) * s.a, s.a);
+}`;
+
+/**
+ * The layer in linear light with the parts brighter than `u_level` boosted up to `u_boost` times, as a
+ * lens shows highlights: blurred, they spread into bright shapes instead of fading into the dark.
+ */
+export const highlights = (boost: number, level: number): Pass => ({
+  key: "highlights",
+  uniforms: { u_boost: boost, u_level: level },
+  glsl: `
+uniform float u_boost;
+uniform float u_level;
+vec4 source(ivec2 q) {
+  vec4 s = px(q);
+  if (s.a <= 0.0) return vec4(0.0);
+  vec3 c = s.rgb / s.a;
+  float w = 1.0 + u_boost * smoothstep(u_level, min(1.0, u_level + 0.1), max(c.r, max(c.g, c.b)));
+  return vec4(toLinear(c) * w * s.a, s.a);
+}`,
+});

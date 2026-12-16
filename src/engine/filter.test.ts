@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { blur, FILTERS, filterDefaults, type Plan } from "./filter";
+import { blur, type Plan } from "./filter";
+import { FILTERS, filterDefaults } from "./filters";
 import { EFFECTS_MENU } from "../state/filter";
 
 const ctx = { width: 8000, height: 6000, colours: { primary: [0, 0, 0] as [number, number, number], secondary: [255, 255, 255] as [number, number, number] } };

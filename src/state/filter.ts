@@ -6,7 +6,8 @@
 
 import type { Params } from "../engine/adjust";
 import { commit, tilesStep, type Doc, type Layer } from "../engine/document";
-import { FILTER, FilterSession, filterTiles, type FilterDef, type FilterId } from "../engine/filter";
+import { FilterSession, filterTiles, type FilterDef, type FilterId } from "../engine/filter";
+import { FILTER } from "../engine/filters";
 import { t } from "../lib/i18n";
 import { toast } from "../lib/toast";
 import { colourContext } from "./adjust";
@@ -68,6 +69,6 @@ export function repeatFilter() {
 
 /** The Effects menu: a submenu per kind. */
 export const EFFECTS_MENU: { label: string; icon: string; items: FilterId[] }[] = [
-  { label: "Blur", icon: "droplet", items: ["gaussianBlur", "boxBlur"] },
-  { label: "Sharpen", icon: "focus", items: ["unsharpMask", "highPass"] },
+  { label: "Blur", icon: "droplet", items: ["gaussianBlur", "boxBlur", "motionBlur", "radialBlur", "surfaceBlur", "lensBlur", "tiltShift"] },
+  { label: "Sharpen", icon: "focus", items: ["unsharpMask", "smartSharpen", "highPass"] },
 ];

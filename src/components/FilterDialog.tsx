@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { Params } from "../engine/adjust";
 import { getGpu, T } from "../engine/context";
 import type { Doc } from "../engine/document";
-import { FilterPreview, filterDefaults, previewTarget, type FilterDef, type FilterSession } from "../engine/filter";
+import { FilterPreview, previewTarget, type FilterDef, type FilterSession } from "../engine/filter";
+import { filterDefaults } from "../engine/filters";
 import { bindTarget } from "../engine/gl";
 import { unpremultiply } from "../engine/renderer";
 import { t } from "../lib/i18n";
@@ -79,7 +80,10 @@ export function FilterDialog({ doc, def }: { doc: Doc; def: FilterDef }) {
       preview
       onOutsidePointer={(e) => {
         const at = imageAt(doc, e.clientX, e.clientY);
-        if (at) setFocus(at);
+        if (!at) return;
+        setFocus(at);
+        // A filter with a centre puts it where the canvas was clicked.
+        if (def.point) setValues((old) => ({ ...old, [def.point!.x]: round1((at[0] / doc.width) * 100), [def.point!.y]: round1((at[1] / doc.height) * 100) }));
       }}
       onClose={() => finish(false)}
       onSubmit={() => finish(true)}
@@ -107,6 +111,8 @@ export function FilterDialog({ doc, def }: { doc: Doc; def: FilterDef }) {
     </Modal>
   );
 }
+
+const round1 = (v: number) => Math.round(Math.min(100, Math.max(0, v)) * 10) / 10;
 
 /** The layer filtered at full size round `focus`, read back from the GPU into a canvas. */
 function FilterPane({

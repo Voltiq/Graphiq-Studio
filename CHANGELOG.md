@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.1 — 2026-12-16
+
+The rest of the blurs and sharpening.
+
+### Added
+- **Motion blur**: a straight smear at any angle, up to 500 px.
+- **Radial blur**: spin round a centre or zoom towards it; click the canvas to put the centre there.
+- **Surface blur**: smooths flat areas and keeps edges sharp, with a threshold for what counts as an edge.
+- **Lens blur**: the out-of-focus look of a lens, with a round, five-, six- or eight-sided iris you can turn,
+  and highlights that spread into bright shapes (bokeh) as they do through glass.
+- **Tilt-shift**: a sharp band (at any angle, placed by clicking the canvas) with the blur growing away from
+  it, for the miniature look.
+- **Smart sharpen**: sharpens lightness only, ignores differences at the level of noise, can fade in the
+  shadows and highlights, takes out a Gaussian or a lens blur, and keeps edges free of bright or dark halos.
+
+### Changed
+- **Shadows / highlights** scales the tones it lifts towards black (and the ones it darkens towards
+  white), so a dark area beside a bright edge no longer gets a light halo.
+
 ## 0.4.0 — 2026-12-16
 
 Effects: the first filters, and the engine for the rest of v0.4.

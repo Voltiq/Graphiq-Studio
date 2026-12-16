@@ -14,7 +14,7 @@ import { actualSize, fit, zoomStep } from "./viewport";
 import { selectCommands as sel } from "./select";
 import { clipboardCommands as clip } from "./clipboard";
 import { ADJUSTMENTS, ADJUST_MENU, AUTO, runAdjustment, runAuto } from "./adjust";
-import { FILTER, FILTERS } from "../engine/filter";
+import { FILTER, FILTERS } from "../engine/filters";
 import { EFFECTS_MENU, lastFilter, repeatFilter, runFilter } from "./filter";
 import { swapColors } from "../components/ColorPicker";
 

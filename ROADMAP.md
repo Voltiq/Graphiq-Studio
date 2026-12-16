@@ -131,6 +131,12 @@ screen and nothing else happening, the marching ants cost under 1 % of one core.
 - [x] Auto level (`Ctrl+Shift+L`), auto contrast (`Ctrl+Alt+Shift+L`), auto colour (`Ctrl+Alt+Shift+B`)
 - [x] Histogram panel (RGB, luminance, per channel), live under the pointer
 
+**Measured for v0.4.1** (8000 × 6000, test build, real input): dragging a slider of motion, radial, surface,
+lens or tilt-shift blur or smart sharpen keeps a 7 ms median frame (p95 20–40 ms; the heaviest, lens and
+radial blur, now count for more against the frame budget); the preview fills 0.2–0.65 s after letting go and
+OK takes 0.37–0.71 s. Motion blur matches an exact line to within a level; it reads `a + b` pixels for a line
+`a × b` long.
+
 **Measured for v0.4.0** (8000 × 6000, test build, real input): a filter dialog opens with its preview in about
 0.25 s after the command (the layer is copied where the GPU can read it anywhere); dragging a blur, unsharp
 mask or shadows / highlights slider keeps a 7 ms median frame (p95 16–23 ms) and the preview fills 0.14–0.33 s
@@ -161,9 +167,8 @@ slider keeps frames at the display's rate (median 7 ms, 95th percentile 8 ms) wh
 follows; OK 0.24 s, invert 0.23 s, undo and redo under 50 ms.
 
 ## v0.4 — Filters and effects
-- [ ] Blur: Gaussian, box, motion, radial (spin and zoom), surface (edge-preserving), lens blur with bokeh,
-      tilt-shift; Sharpen: unsharp mask, smart sharpen, high pass (Gaussian, box, unsharp mask and high pass
-      since 0.4.0)
+- [x] Blur: Gaussian, box, motion, radial (spin and zoom), surface (edge-preserving), lens blur with bokeh,
+      tilt-shift; Sharpen: unsharp mask, smart sharpen, high pass
 - [ ] Noise: add noise (uniform, Gaussian, monochrome), reduce noise, median, dust and scratches
 - [ ] Stylise: emboss, find edges, outline, oil paint, pixelate, crystallise, halftone, glow
 - [ ] Distort: twirl, pinch / bulge, ripple, wave, polar coordinates, spherise, displace
