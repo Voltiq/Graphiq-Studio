@@ -172,10 +172,12 @@ export interface Histogram {
   luma: Uint32Array;
   /** Pixels counted. */
   total: number;
+  /** Pixels each count stands for (a big picture is sampled). */
+  scale: number;
 }
 
 export function emptyHistogram(): Histogram {
-  return { r: new Uint32Array(256), g: new Uint32Array(256), b: new Uint32Array(256), luma: new Uint32Array(256), total: 0 };
+  return { r: new Uint32Array(256), g: new Uint32Array(256), b: new Uint32Array(256), luma: new Uint32Array(256), total: 0, scale: 1 };
 }
 
 export const channelBins = (h: Histogram, c: Channel): Uint32Array => (c === "rgb" ? h.luma : h[c]);

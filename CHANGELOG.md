@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.5 — 2026-12-16
+
+The histogram panel, which completes v0.3 (adjustments).
+
+### Added
+- **Histogram panel** above Layers: the picture as shown (all layers, inside the selection, an adjustment
+  being previewed included), in colour, luminosity or one channel, counted again once the picture stops
+  changing. Markers show the pixel under the pointer, hovering the graph reads out a level, and the mean,
+  median and standard deviation sit underneath. Fold it away with its title; it remembers.
+
 ## 0.3.4 — 2026-12-16
 
 Automatic tones, gradient maps, shadows and highlights.

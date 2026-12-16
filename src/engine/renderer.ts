@@ -137,6 +137,7 @@ function stackInto(doc: Doc, idx: number, passes: Pass[], target: WebGLTexture) 
 /** Rebuilds one composite tile. Returns how many layer passes it took. */
 export function compositeTile(doc: Doc, idx: number): number {
   const { gl } = getGpu();
+  doc.compVersion++;
   const layers = contributors(doc, idx);
   if (layers.length === 0) {
     if (doc.comp[idx]) freeCompTexture(doc.comp[idx]!);

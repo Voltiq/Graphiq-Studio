@@ -2147,3 +2147,115 @@ button {
   border-radius: 4px;
   box-shadow: 0 0 0 1px var(--line-2);
 }
+
+/* Histogram panel */
+.histogram-panel {
+  flex: none;
+}
+.panel-fold {
+  display: flex;
+  align-items: center;
+  gap: var(--space-075);
+  margin-left: calc(var(--space-100) * -1);
+  padding: var(--space-050) var(--space-100);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.panel-fold:hover {
+  background: var(--wash);
+}
+.panel-fold:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.panel-fold svg {
+  color: var(--text-3);
+  transition: transform 160ms var(--ease);
+}
+.panel-fold[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.histo-mode {
+  width: 8.5rem;
+  margin-left: auto;
+}
+.histo-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-075);
+  padding: 0 var(--space-200) var(--space-200);
+}
+.histo-plot {
+  display: block;
+  width: 100%;
+  height: 92px;
+  cursor: crosshair;
+}
+.histo-fill {
+  fill: var(--text-3);
+  opacity: 0.6;
+}
+.histo-plot.is-rgb .histo-fill {
+  opacity: 0.5;
+  mix-blend-mode: screen;
+}
+[data-theme="light"] .histo-plot.is-rgb .histo-fill {
+  opacity: 0.38;
+  mix-blend-mode: normal;
+}
+.histo-fill.is-r {
+  fill: #f0605f;
+}
+.histo-fill.is-g {
+  fill: #3bbf6e;
+}
+.histo-fill.is-b {
+  fill: #4f8ff7;
+}
+.histo-marker,
+.histo-hover {
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.histo-marker {
+  stroke: var(--text-1);
+  stroke-width: 2;
+}
+.histo-marker.is-r {
+  stroke: #ff7a79;
+}
+.histo-marker.is-g {
+  stroke: #4fd583;
+}
+.histo-marker.is-b {
+  stroke: #6aa2ff;
+}
+.histo-hover {
+  stroke: var(--text-2);
+  stroke-dasharray: 2 2;
+}
+.histo-readout {
+  display: flex;
+  align-items: center;
+  min-height: 1.1rem;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 0.6875rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.histo-dim {
+  color: var(--text-3);
+}
+.histo-swatch {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: var(--space-075);
+  vertical-align: -0.1rem;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--line-2);
+}

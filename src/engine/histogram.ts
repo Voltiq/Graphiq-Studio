@@ -40,20 +40,27 @@ void main() {
 
 let prog: Program | null = null;
 
-/** Counts the active pixels of `layer` (inside the document's selection when there is one). */
-export function layerHistogram(doc: Doc, layer: Layer): Histogram {
+/** Counts the pixels of `layer` (inside the document's selection when there is one). */
+export const layerHistogram = (doc: Doc, layer: Layer): Histogram => histogramOf(doc, (idx) => layer.tiles[idx]?.tex() ?? null);
+
+/** Counts the pixels of the picture as shown, all layers together (inside the selection). Call when nothing is dirty. */
+export const compositeHistogram = (doc: Doc): Histogram => histogramOf(doc, (idx) => doc.comp[idx]);
+
+/** Counts the pixels of the tiles `source` gives (null where empty), inside the selection. */
+export function histogramOf(doc: Doc, source: (idx: number) => WebGLTexture | null): Histogram {
   const h = emptyHistogram();
   const g = getGpu();
   const { gl } = g;
   prog ??= createProgram(gl, VS, FS);
   const sel = doc.selection;
   const tiles: number[] = [];
-  for (let idx = 0; idx < doc.tileCount; idx++) if (layer.tiles[idx] && (!sel || sel.tiles[idx])) tiles.push(idx);
+  for (let idx = 0; idx < doc.tileCount; idx++) if ((!sel || sel.tiles[idx]) && source(idx)) tiles.push(idx);
   if (!tiles.length) return h;
 
   let step = 1;
   while ((doc.width * doc.height) / (step * step) > TARGET_SAMPLES && step < 16) step *= 2;
   const cell = T / step;
+  h.scale = step * step;
   const perRow = ATLAS / cell;
   const perBatch = perRow * perRow;
   const atlas = createTexture(gl, ATLAS, ATLAS);
@@ -80,7 +87,7 @@ export function layerHistogram(doc: Doc, layer: Layer): Histogram {
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_2D, mask && mask !== FULL ? mask : null);
       gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, layer.tiles[idx]!.tex());
+      gl.bindTexture(gl.TEXTURE_2D, source(idx));
       gl.uniform1i(u.u_hasMask, mask && mask !== FULL ? 1 : 0);
       gl.uniform2i(u.u_cell, cx, cy);
       gl.uniform2i(u.u_size, r.w, r.h);

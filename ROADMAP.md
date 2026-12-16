@@ -118,7 +118,7 @@ moves in 30 ms.
 the image, 0.44 s global; fill 60 ms; select all, invert, undo 13 ms; crop 180 ms. With a selection on
 screen and nothing else happening, the marching ants cost under 1 % of one core.
 
-## v0.3 — Adjustments
+## v0.3 — Adjustments ✓
 - [x] Live, GPU-previewed dialogs with a preview toggle and reset, inside the selection:
       Brightness / Contrast (`Ctrl+Shift+T`), Hue / Saturation (`Ctrl+Shift+U`, with colourise), Exposure
       (exposure, offset, gamma), Vibrance, White balance (temperature / tint), Black & white with channel mix
@@ -129,7 +129,12 @@ screen and nothing else happening, the marching ants cost under 1 % of one core.
       Photo filter, Selective colour
 - [x] Shadows / highlights (pixel by pixel; the radius comes with v0.4), Gradient map
 - [x] Auto level (`Ctrl+Shift+L`), auto contrast (`Ctrl+Alt+Shift+L`), auto colour (`Ctrl+Alt+Shift+B`)
-- [ ] Histogram panel (RGB, luminance, per channel), live under the pointer
+- [x] Histogram panel (RGB, luminance, per channel), live under the pointer
+
+**Measured for v0.3.5** (8000 × 6000, test build, real input): the histogram panel shows the pasted picture's
+counts 0.6 s after the paste; a recount after a change is one 0.2–0.3 s task once the picture has stayed the
+same for a quarter of a second, never during a drag; dragging an adjustment slider with the panel open keeps
+frames at 7 ms (p95 7–9 ms), the same as with it folded.
 
 **Measured for v0.3.4** (8000 × 6000, test build, real input): auto level 0.25 s, auto contrast 0.31 s, auto colour
 0.17 s from the key to the result on screen; dragging a Shadows / highlights slider keeps frames at 7 ms; OK

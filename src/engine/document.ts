@@ -116,6 +116,8 @@ export class Doc {
   floating: FloatingView | null = null;
   /** An adjustment dialog's live preview. */
   adjusting: AdjustView | null = null;
+  /** Counts composite rebuilds, so a view of the picture (the histogram) knows when to look again. */
+  compVersion = 0;
 
   constructor(width: number, height: number, name: string) {
     this.width = width;
