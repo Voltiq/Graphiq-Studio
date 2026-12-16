@@ -22,6 +22,17 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
+/**
+ * Scrolls `list` (and nothing round it, unlike `scrollIntoView`) just far enough to show `item`.
+ */
+export function revealInList(list: HTMLElement | null, item: HTMLElement | null | undefined): void {
+  if (!list || !item) return;
+  const l = list.getBoundingClientRect();
+  const r = item.getBoundingClientRect();
+  if (r.top < l.top) list.scrollTop -= l.top - r.top;
+  else if (r.bottom > l.bottom) list.scrollTop += r.bottom - l.bottom;
+}
+
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }

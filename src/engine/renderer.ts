@@ -9,7 +9,7 @@
  */
 
 import { BLEND_INDEX } from "./blend";
-import { getGpu, giveMaskTexture, T, takeMaskTexture, takeTileTexture } from "./context";
+import { bindFrame, getGpu, giveMaskTexture, presentFrame, T, takeMaskTexture, takeTileTexture } from "./context";
 import { onFreeComposite, type Doc, type Layer, type Stroke } from "./document";
 import { bindTarget, createTexture, deleteTexture } from "./gl";
 import { drawSelection, FULL, type Selection } from "./selection";
@@ -240,11 +240,17 @@ export function visibleTiles(doc: Doc, width: number, height: number): number[] 
 }
 
 export function drawView(doc: Doc, o: DrawOptions) {
+  const { gl } = getGpu();
+  bindFrame(gl, o.width, o.height);
+  drawScene(doc, o);
+  presentFrame(gl);
+}
+
+/** The view's picture, ants and all, into the frame drawView binds. */
+function drawScene(doc: Doc, o: DrawOptions) {
   const g = getGpu();
   const { gl } = g;
   const v = doc.view;
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.viewport(0, 0, o.width, o.height);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
   if (!v) return;

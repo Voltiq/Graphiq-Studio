@@ -3,7 +3,7 @@
 import {
   ArrowDown, ArrowLeftRight, ClipboardCopy, ClipboardPaste, Scissors, Move, SquareDashedMousePointer, CircleDashed, Crop, Lasso, PaintBucket, SquareDashed, SquareX, WandSparkles, ArrowUp, ArrowUpDown, Brush, Copy, Download, Eraser, Eye, FilePlus, FlipHorizontal2, FlipVertical2, FolderOpen, Hand, Image,
   Info, Keyboard, Layers, LayersPlus, LogOut, Maximize, Merge, Pencil, Pipette, Plus, RedoDot, Redo2, RefreshCw, RotateCcw, RotateCw, Save, Scan, Settings,
-  SlidersHorizontal, Sun, Palette, Aperture, Droplets, Thermometer, Contrast, Layers2, SquareSplitHorizontal, CircleDot, Blend, Coffee, ChartColumn, Spline, Scale, GitMerge, Camera, SunMoon, Rainbow, Droplet, Focus, Activity, Repeat, Wind, LoaderPinwheel, Waves, Rows3, Sparkles, Trash2, Undo2, X, ZoomIn, ZoomOut, type LucideIcon,
+  SlidersHorizontal, Sun, Palette, Aperture, Droplets, Thermometer, Contrast, Layers2, SquareSplitHorizontal, CircleDot, Blend, Coffee, ChartColumn, Spline, Scale, GitMerge, Camera, SunMoon, Rainbow, Droplet, Focus, Activity, Repeat, Wind, LoaderPinwheel, Waves, Rows3, Sparkles, ChartScatter, BrushCleaning, Funnel, ScanLine, Trash2, Undo2, X, ZoomIn, ZoomOut, type LucideIcon,
 } from "lucide-react";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -33,6 +33,10 @@ const ICONS: Record<string, LucideIcon> = {
   waves: Waves,
   "rows-3": Rows3,
   sparkles: Sparkles,
+  "chart-scatter": ChartScatter,
+  "brush-cleaning": BrushCleaning,
+  funnel: Funnel,
+  "scan-line": ScanLine,
   rainbow: Rainbow,
   "arrow-down": ArrowDown,
   "arrow-left-right": ArrowLeftRight,

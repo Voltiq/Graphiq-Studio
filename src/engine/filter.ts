@@ -74,7 +74,11 @@ export type FilterId =
   | "unsharpMask"
   | "smartSharpen"
   | "highPass"
-  | "shadowsHighlights";
+  | "shadowsHighlights"
+  | "addNoise"
+  | "reduceNoise"
+  | "median"
+  | "dustScratches";
 
 export interface FilterDef {
   id: FilterId;

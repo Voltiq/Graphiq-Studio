@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
-import { cx } from "../../lib/utils";
+import { cx, revealInList } from "../../lib/utils";
 
 interface Placement {
   left: number;
@@ -122,7 +122,7 @@ export function Select<T extends string | number>({
 
   useLayoutEffect(() => {
     if (!open) return;
-    listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView?.({ block: "nearest" });
+    revealInList(listRef.current, listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`));
   }, [open, active]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {

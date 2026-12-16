@@ -13,7 +13,7 @@
  * and the moved selection.
  */
 
-import { getGpu, giveMaskTexture, giveTileTexture, T, takeMaskTexture, takeTileTexture } from "./context";
+import { bindFrame, getGpu, giveMaskTexture, giveTileTexture, T, takeMaskTexture, takeTileTexture } from "./context";
 import { combine, commit, putSelection, tilesStep, type Doc, type FloatingView, type Layer } from "./document";
 import { bindTarget, createProgram, createTexture, deleteTexture, type Program } from "./gl";
 import type { Step } from "./history";
@@ -475,8 +475,7 @@ export class Floating implements FloatingView {
     const ox = Math.round(v.x);
     const oy = Math.round(v.y);
     const m = this.m;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, width, height);
+    bindFrame(gl, width, height);
     gl.useProgram(p.program);
     gl.bindVertexArray(g.quad);
     gl.enable(gl.BLEND);

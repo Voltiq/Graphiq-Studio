@@ -15,7 +15,7 @@
  * crosses one half, with a dash pattern that moves.
  */
 
-import { getGpu, giveMaskTexture, T, takeMaskTexture } from "./context";
+import { bindFrame, getGpu, giveMaskTexture, T, takeMaskTexture } from "./context";
 import type { Doc } from "./document";
 import { bindTarget, createProgram, createTexture, deleteTexture, type Program } from "./gl";
 import { QUAD_VS } from "./shaders";
@@ -789,8 +789,7 @@ export function drawSelection(
       }
     }
   }
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  gl.viewport(0, 0, width, height);
+  bindFrame(gl, width, height);
   gl.bindVertexArray(g.quad);
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, screen.tex);

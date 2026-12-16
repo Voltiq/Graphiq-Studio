@@ -131,6 +131,13 @@ screen and nothing else happening, the marching ants cost under 1 % of one core.
 - [x] Auto level (`Ctrl+Shift+L`), auto contrast (`Ctrl+Alt+Shift+L`), auto colour (`Ctrl+Alt+Shift+B`)
 - [x] Histogram panel (RGB, luminance, per channel), live under the pointer
 
+**Measured for v0.4.2** (8000 × 6000, test build, real input, with the PC busier than for 0.4.1: the
+0.4.1 blurs measured 1.3–2× slower in the same run): add noise applies in 0.2–0.4 s, reduce noise in
+0.5–0.6 s, median and dust and scratches at a 30–50 px radius in 1.0–1.7 s (a 7 × 7 grid past a 5 px radius;
+every pixel of the disc below). Dragging keeps a 7 ms median frame; the median's slider reaches p95 80–90 ms
+while it previews a 30 px radius. Painting recorded frame by frame over the debug port shows no frame that
+flashes and comes back.
+
 **Measured for v0.4.1** (8000 × 6000, test build, real input): dragging a slider of motion, radial, surface,
 lens or tilt-shift blur or smart sharpen keeps a 7 ms median frame (p95 20–40 ms; the heaviest, lens and
 radial blur, now count for more against the frame budget); the preview fills 0.2–0.65 s after letting go and
@@ -169,7 +176,7 @@ follows; OK 0.24 s, invert 0.23 s, undo and redo under 50 ms.
 ## v0.4 — Filters and effects
 - [x] Blur: Gaussian, box, motion, radial (spin and zoom), surface (edge-preserving), lens blur with bokeh,
       tilt-shift; Sharpen: unsharp mask, smart sharpen, high pass
-- [ ] Noise: add noise (uniform, Gaussian, monochrome), reduce noise, median, dust and scratches
+- [x] Noise: add noise (uniform, Gaussian, monochrome), reduce noise, median, dust and scratches
 - [ ] Stylise: emboss, find edges, outline, oil paint, pixelate, crystallise, halftone, glow
 - [ ] Distort: twirl, pinch / bulge, ripple, wave, polar coordinates, spherise, displace
 - [ ] Render: clouds, fractal noise, vignette, lens flare

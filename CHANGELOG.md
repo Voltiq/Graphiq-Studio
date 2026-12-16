@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.2 — 2026-12-16
+
+Noise, and two fixes.
+
+### Added
+- **Add noise**: even or bell-curve grain, in colour or monochrome, with a choice of pattern.
+- **Reduce noise**: smooths grain in lightness while keeping edges, with a control to keep fine detail,
+  and takes out colour blotches separately.
+- **Median**: each pixel takes the middle value of the pixels round it (or any percentile: 0 is the
+  darkest, 100 the lightest), up to a radius of 100 px.
+- **Dust and scratches**: pixels that stand out from their surroundings by more than a threshold take the
+  median, and the rest stay as they are.
+
+### Fixed
+- Doing anything in the right-hand panels, such as picking a colour, no longer scrolls them all to the
+  bottom. The History panel kept its current step in view by scrolling every panel round it too.
+- The canvas no longer flickers while you paint. A frame could reach the screen half drawn; frames are
+  now drawn off screen and shown whole.
+- Lists in drop-downs and the command palette scroll only themselves to keep the highlighted item in
+  view.
+
 ## 0.4.1 — 2026-12-16
 
 The rest of the blurs and sharpening.

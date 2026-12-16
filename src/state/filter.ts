@@ -71,4 +71,5 @@ export function repeatFilter() {
 export const EFFECTS_MENU: { label: string; icon: string; items: FilterId[] }[] = [
   { label: "Blur", icon: "droplet", items: ["gaussianBlur", "boxBlur", "motionBlur", "radialBlur", "surfaceBlur", "lensBlur", "tiltShift"] },
   { label: "Sharpen", icon: "focus", items: ["unsharpMask", "smartSharpen", "highPass"] },
+  { label: "Noise", icon: "chart-scatter", items: ["addNoise", "reduceNoise", "median", "dustScratches"] },
 ];

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { CornerDownLeft, Search } from "lucide-react";
 import { icon } from "../lib/icons";
 import { t } from "../lib/i18n";
-import { cx } from "../lib/utils";
+import { cx, revealInList } from "../lib/utils";
 import { app, bump } from "../state/app";
 import { buildCommands, keyLabel, TOOLS } from "../state/commands";
 
@@ -133,7 +133,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
                 aria-selected={i === active}
                 className={cx("palette-item", i === active && "is-active")}
                 ref={(el) => {
-                  if (i === active && el) el.scrollIntoView({ block: "nearest" });
+                  if (i === active && el) revealInList(el.parentElement, el);
                 }}
                 onPointerMove={() => setActive(i)}
                 onClick={() => run(e)}

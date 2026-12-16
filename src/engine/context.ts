@@ -36,6 +36,42 @@ const FREE_KEEP = 96;
 
 export const memory = { tiles: 0, peak: 0 };
 
+let frame: { tex: WebGLTexture; fbo: WebGLFramebuffer; w: number; h: number } | null = null;
+
+/**
+ * Binds where a frame is drawn: a texture the size of the canvas. The canvas itself is drawn to only by
+ * presentFrame, in one copy: drawn straight onto it, a frame (which starts by clearing) could be seen
+ * half done, and painting flickered.
+ */
+export function bindFrame(gl: WebGL2RenderingContext, w: number, h: number) {
+  if (!frame || frame.w !== w || frame.h !== h) {
+    if (frame) {
+      gl.deleteFramebuffer(frame.fbo);
+      gl.deleteTexture(frame.tex);
+    }
+    const tex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    const fbo = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    frame = { tex, fbo, w, h };
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, frame.fbo);
+  gl.viewport(0, 0, w, h);
+}
+
+/** Copies the frame bindFrame was drawn into onto the canvas. */
+export function presentFrame(gl: WebGL2RenderingContext) {
+  if (!frame) return;
+  gl.disable(gl.SCISSOR_TEST);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, frame.fbo);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+  gl.blitFramebuffer(0, 0, frame.w, frame.h, 0, 0, frame.w, frame.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+
 export function getGpu(): Gpu {
   if (gpu) return gpu;
   const canvas = document.createElement("canvas");
@@ -48,6 +84,8 @@ export function getGpu(): Gpu {
     stencil: false,
     preserveDrawingBuffer: false,
     powerPreference: "high-performance",
+    // Low latency: the screen may show the canvas while it's drawn, so a frame is drawn off screen and
+    // copied over in one go (bindFrame, presentFrame).
     desynchronized: true,
   });
   if (!gl) throw new Error("This PC's graphics don't support WebGL 2, which Graphiq Studio needs.");
