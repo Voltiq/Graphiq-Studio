@@ -166,10 +166,22 @@ export function takeTileTexture(): WebGLTexture {
   return t;
 }
 
+/**
+ * Returns a tile texture to the pool. The pool grows as far as it needs to while something is
+ * replacing many tiles frame after frame (a big shape being dragged), and is trimmed back once that
+ * has been quiet for a moment.
+ */
 export function giveTileTexture(tex: WebGLTexture) {
   memory.tiles--;
-  if (freeRgba.length < FREE_KEEP) freeRgba.push(tex);
-  else deleteTexture(getGpu().gl, tex);
+  freeRgba.push(tex);
+  if (freeRgba.length > FREE_KEEP && !trimTimer) trimTimer = window.setTimeout(trimPool, 1500);
+}
+
+let trimTimer = 0;
+function trimPool() {
+  trimTimer = 0;
+  const { gl } = getGpu();
+  while (freeRgba.length > FREE_KEEP) deleteTexture(gl, freeRgba.pop()!);
 }
 
 /** A tile-sized one-channel texture for stroke coverage. */

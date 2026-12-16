@@ -15,6 +15,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { ExportDialog, LayerPropertiesDialog, NewImageDialog, QuestionDialog, ShortcutsDialog } from "./components/Dialogs";
 import { BrushPanel } from "./components/BrushPanel";
 import { applyPenInput, penFocus } from "./state/pen";
+import { nextShapeKind } from "./state/shapes";
 import { HistogramPanel } from "./components/HistogramPanel";
 import { HistoryPanel } from "./components/HistoryPanel";
 import { LayersPanel } from "./components/LayersPanel";
@@ -100,6 +101,12 @@ function useGlobalKeys(openPalette: () => void) {
         return;
       }
       if (!e.ctrlKey && !e.altKey && !e.metaKey && /^[A-Z]$/.test(combo.replace("Shift+", ""))) {
+        // A, with the shape tool: the next shape (Shift: the one before).
+        if (e.key.toUpperCase() === "A" && app.tool === "shape") {
+          e.preventDefault();
+          nextShapeKind(e.shiftKey);
+          return;
+        }
         if (toolKey(e.key, e.shiftKey)) {
           e.preventDefault();
           return;

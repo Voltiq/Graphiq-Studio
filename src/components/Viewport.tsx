@@ -9,6 +9,7 @@ import { toast } from "../lib/toast";
 import { activeDoc, app, bump, isMoveTool, paintSettings, rememberColor, retouchSettings, type Rgba } from "../state/app";
 import { afterEdit, changed, settle } from "../state/editor";
 import { applyAffine, Floating, type Affine } from "../engine/floating";
+import { IDENTITY } from "../engine/xform";
 import type { Rect } from "../engine/selection";
 import { dragTransform, floatFor, HANDLES, insideQuad, moveBox, nudge, type XformOp } from "../state/transform";
 import { pointer } from "../state/pointer";
@@ -19,6 +20,9 @@ import { insideSelection, PatchDrag, RetouchStroke, setSource, sourceMark } from
 import { SmudgeStroke } from "../state/smudge";
 import { penPressure, penTilt } from "../state/pen";
 import { beginText, textSession, textTool, TextSession } from "../state/text";
+import { liveSession } from "../state/live";
+import { beginShape, shapeSession, ShapeSession, shapeTool } from "../state/shapes";
+import { dragBox, hitsShape, normBox, withBox } from "../engine/shapes";
 import { hitsText, layoutText } from "../engine/text";
 import { TextEditor } from "./TextEditor";
 import { invalidate, onViewChange, setView, stepAnimation, takeInvalidation, targetView, viewport, zoomStep } from "../state/viewport";
@@ -39,7 +43,44 @@ type Drag =
   | { kind: "gradient"; g: GradientDrag; end: [number, number] }
   | { kind: "retouch"; r: RetouchStroke | SmudgeStroke }
   | { kind: "patch"; p: PatchDrag }
-  | { kind: "text-move"; s: TextSession; start: [number, number]; x0: number; y0: number };
+  | { kind: "text-move"; s: TextSession; start: [number, number]; x0: number; y0: number }
+  | { kind: "shape-draw"; s: ShapeSession; x0: number; y0: number }
+  | { kind: "shape-edit"; s: ShapeSession; op: XformOp; box: Rect; start: [number, number] }
+  | { kind: "line-end"; s: ShapeSession; end: 0 | 1 };
+
+/** The topmost shown shape layer under an image point. */
+function shapeLayerAt(d: Doc, x: number, y: number): Layer | null {
+  const slack = (4 * viewport.dpr) / (d.view?.zoom ?? 1);
+  for (let i = d.layers.length - 1; i >= 0; i--) {
+    const l = d.layers[i];
+    if (l.visible && l.shape && hitsShape(l.shape, x, y, slack)) return l;
+  }
+  return null;
+}
+
+/** The shape being edited's box for the handles (lines have handles at their ends instead). */
+function shapeBox(d: Doc): { box: Rect; m: Affine } | null {
+  const s = shapeSession();
+  if (!s || s.doc !== d || s.spec.kind === "line" || (app.tool !== "shape" && app.tool !== "line")) return null;
+  const b = normBox(s.spec);
+  return { box: { x: b.x, y: b.y, w: Math.max(b.w, 1), h: Math.max(b.h, 1) }, m: IDENTITY };
+}
+
+/** Which end of the line being edited is under a screen point, if one is. */
+function lineEndAt(d: Doc, sx: number, sy: number): 0 | 1 | null {
+  const s = shapeSession();
+  if (!s || s.doc !== d || s.spec.kind !== "line" || !d.view) return null;
+  const v = d.view;
+  const ends: [number, number][] = [
+    [s.spec.x, s.spec.y],
+    [s.spec.x + s.spec.w, s.spec.y + s.spec.h],
+  ];
+  for (const i of [1, 0] as const) {
+    const [x, y] = ends[i];
+    if (Math.hypot(Math.round(v.x) + x * v.zoom - sx, Math.round(v.y) + y * v.zoom - sy) <= 7 * viewport.dpr) return i;
+  }
+  return null;
+}
 
 /** The topmost shown text layer whose text is under an image point. */
 function textLayerAt(d: Doc, x: number, y: number): Layer | null {
@@ -345,16 +386,40 @@ export function Viewport({ doc }: { doc: Doc }) {
     const el = handles.current;
     if (!el) return;
     const tool = app.tool;
-    const at = d.view && isMoveTool(tool) ? moveBox(d, tool === "move-pixels") : null;
+    const at = d.view && isMoveTool(tool) ? moveBox(d, tool === "move-pixels") : d.view ? shapeBox(d) : null;
     const corners = at ? [boxPoint(d, at, 0, 0), boxPoint(d, at, 1, 0), boxPoint(d, at, 1, 1), boxPoint(d, at, 0, 1)] : [];
-    const key = corners.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ") + (d.floating ? "f" : "");
+    // A line being edited: a handle at each end.
+    const ls = shapeSession();
+    const line = !at && d.view && ls && ls.doc === d && ls.spec.kind === "line" && (tool === "shape" || tool === "line") ? ls.spec : null;
+    const ends: [number, number][] = line
+      ? [
+          [Math.round(d.view!.x) + line.x * d.view!.zoom, Math.round(d.view!.y) + line.y * d.view!.zoom],
+          [Math.round(d.view!.x) + (line.x + line.w) * d.view!.zoom, Math.round(d.view!.y) + (line.y + line.h) * d.view!.zoom],
+        ]
+      : [];
+    const key = corners.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ") + (d.floating ? "f" : "") + ends.map((p) => p.map((v) => v.toFixed(1)).join(",")).join(" ");
     if (key === handlesKey.current) return;
     handlesKey.current = key;
+    const k = 1 / viewport.dpr;
+    el.classList.toggle("is-line", !!line);
+    if (line) {
+      el.classList.add("is-on");
+      el.querySelectorAll("polygon").forEach((p) => p.setAttribute("points", ends.map(([x, y]) => `${(x * k).toFixed(1)},${(y * k).toFixed(1)}`).join(" ")));
+      el.querySelectorAll("rect").forEach((r, i) => {
+        const p = i === 0 ? ends[0] : i === 4 ? ends[1] : null;
+        r.style.display = p ? "" : "none";
+        if (p) {
+          r.setAttribute("x", (p[0] * k - 4).toFixed(1));
+          r.setAttribute("y", (p[1] * k - 4).toFixed(1));
+        }
+      });
+      return;
+    }
+    el.querySelectorAll("rect").forEach((r) => (r.style.display = ""));
     if (!at) {
       el.classList.remove("is-on");
       return;
     }
-    const k = 1 / viewport.dpr;
     el.classList.add("is-on");
     el.classList.toggle("is-floating", !!d.floating);
     const pts = corners.map(([x, y]) => `${(x * k).toFixed(1)},${(y * k).toFixed(1)}`).join(" ");
@@ -532,6 +597,45 @@ export function Viewport({ doc }: { doc: Doc }) {
       } else drag.current = { kind: "lasso", points: [[ix, iy]], mode: modeFor(e) };
       return;
     }
+    if (tool === "shape" || tool === "line") {
+      if (secondary) return;
+      const cur = shapeSession();
+      if (cur && cur.doc === d) {
+        // The line's ends, the shape's handles, or inside its box: edit it.
+        const end = lineEndAt(d, sx, sy);
+        if (end !== null) {
+          capture();
+          drag.current = { kind: "line-end", s: cur, end };
+          return;
+        }
+        const at = shapeBox(d);
+        const hit = at && hitBox(d, at, sx, sy);
+        if ((at && hit && hit.op.kind !== "rotate") || (cur.spec.kind === "line" && hitsShape(cur.spec, ix, iy, (4 * viewport.dpr) / d.view.zoom))) {
+          capture();
+          drag.current = { kind: "shape-edit", s: cur, op: hit && hit.op.kind !== "rotate" ? hit.op : { kind: "move" }, box: normBox(cur.spec), start: [ix, iy] };
+          return;
+        }
+      }
+      settle(d);
+      // On another shape: edit it (and move it, when dragged).
+      const under = shapeLayerAt(d, ix, iy);
+      if (under) {
+        const s = beginShape(ShapeSession.edit(d, under));
+        if (s) {
+          capture();
+          drag.current = { kind: "shape-edit", s, op: { kind: "move" }, box: normBox(s.spec), start: [ix, iy] };
+          drawHandles(d);
+        }
+        return;
+      }
+      const kind = tool === "line" ? "line" : shapeTool.kind;
+      const s = beginShape(ShapeSession.create(d, kind, { x: ix, y: iy, w: 0, h: 0 }));
+      if (s) {
+        capture();
+        drag.current = { kind: "shape-draw", s, x0: ix, y0: iy };
+      }
+      return;
+    }
     if (tool === "text") {
       if (secondary) return;
       const cur = textSession();
@@ -608,6 +712,14 @@ export function Viewport({ doc }: { doc: Doc }) {
       const at = moveBox(d, app.tool === "move-pixels");
       host.current!.dataset.xf = at ? hitBox(d, at, ...local(e)).cursor : "";
     }
+    if (!g && (app.tool === "shape" || app.tool === "line")) {
+      const [sx, sy] = local(e);
+      const at = shapeBox(d);
+      const c = at ? hitBox(d, at, sx, sy).cursor : "";
+      const s = shapeSession();
+      const onLine = s?.spec.kind === "line" && (lineEndAt(d, sx, sy) !== null || hitsShape(s.spec, ...toImage(d.view, sx, sy), (4 * viewport.dpr) / d.view.zoom));
+      host.current!.dataset.xf = onLine ? "move" : c === "rotate" ? "" : c;
+    }
     if (!g) return;
     if (g.kind === "xform") {
       const now = toImage(d.view, ...local(e));
@@ -627,6 +739,34 @@ export function Viewport({ doc }: { doc: Doc }) {
     if (g.kind === "text-move") {
       const [ix, iy] = toImage(d.view, ...local(e));
       g.s.update({ x: Math.round(g.x0 + ix - g.start[0]), y: Math.round(g.y0 + iy - g.start[1]) });
+      return;
+    }
+    if (g.kind === "shape-draw") {
+      const [ix, iy] = toImage(d.view, ...local(e));
+      const b = dragBox(g.s.spec.kind, g.x0, g.y0, ix, iy, e.shiftKey, e.altKey);
+      g.s.drag({ x: b.x, y: b.y, w: b.w, h: b.h });
+      return;
+    }
+    if (g.kind === "shape-edit") {
+      const now = toImage(d.view, ...local(e));
+      const box = { ...g.box, w: Math.max(g.box.w, 1), h: Math.max(g.box.h, 1) };
+      const m = dragTransform(g.op, box, IDENTITY, g.start, now, { shift: e.shiftKey, alt: e.altKey });
+      const [x0, y0] = applyAffine(m, box.x, box.y);
+      const [x1, y1] = applyAffine(m, box.x + box.w, box.y + box.h);
+      const nb = normBox({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+      // A line keeps its length across or down when it was flat that way.
+      if (g.box.w < 1) nb.w = g.box.w;
+      if (g.box.h < 1) nb.h = g.box.h;
+      g.s.drag(withBox(g.s.spec, nb));
+      return;
+    }
+    if (g.kind === "line-end") {
+      const [ix, iy] = toImage(d.view, ...local(e));
+      const sp = g.s.spec;
+      // The other end stays; Shift keeps the line to steps of 45°.
+      const [ox, oy] = g.end === 1 ? [sp.x, sp.y] : [sp.x + sp.w, sp.y + sp.h];
+      const b = dragBox("line", ox, oy, ix, iy, e.shiftKey, false);
+      g.s.drag(g.end === 1 ? b : { x: b.x + b.w, y: b.y + b.h, w: -b.w, h: -b.h });
       return;
     }
     if (g.kind === "gradient") {
@@ -676,6 +816,8 @@ export function Viewport({ doc }: { doc: Doc }) {
     } else if (g.kind === "patch") {
       g.p.end();
       drawOutline(d);
+    } else if (g.kind === "shape-draw" || g.kind === "shape-edit" || g.kind === "line-end") {
+      g.s.finish();
     } else if (g.kind === "text-move") {
       // Back to typing.
       (host.current?.querySelector(".text-editor") as HTMLElement | null)?.focus({ preventScroll: true });
@@ -717,8 +859,8 @@ export function Viewport({ doc }: { doc: Doc }) {
           const step = e.ctrlKey ? 10 : 1;
           nudge(d, arrow[0] * step, arrow[1] * step);
         } else if (d.floating && (e.key === "Enter" || e.key === "Escape")) settle(d, e.key === "Escape");
-        // Text being typed (with the caret elsewhere): Esc or Enter puts it down.
-        else if (textSession() && (e.key === "Enter" || e.key === "Escape")) settle(d);
+        // Text being typed (with the caret elsewhere) or a shape: Enter or Esc puts it down.
+        else if (liveSession() && (e.key === "Enter" || e.key === "Escape")) settle(d);
         else return;
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -775,6 +917,9 @@ export function Viewport({ doc }: { doc: Doc }) {
   useEffect(() => {
     const f = doc.floating;
     if (f instanceof Floating && (!isMoveTool(app.tool) || f.pixels !== (app.tool === "move-pixels"))) settle(doc);
+    // So does leaving the shape tools while a shape is being edited.
+    const s = shapeSession();
+    if (s && (s.doc !== doc || (app.tool !== "shape" && app.tool !== "line"))) settle(s.doc);
     if (host.current && !isMoveTool(app.tool)) host.current.dataset.xf = "";
     drawHandles(doc);
   }, [app.tool, doc]);

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.6 — 2026-12-16
+
+Shapes.
+
+### Added
+- **Shapes** (`O`; `A` and Shift+`A` change the shape): rectangle, rounded rectangle, ellipse, polygon,
+  star and arrow, filled with the primary colour and outlined in the secondary (either can be turned
+  off). Shift draws a square, circle or even shape; Alt draws from the middle.
+- **Line** (`O` again): in the primary colour, with a flat, round, square or arrow cap at each end.
+  Shift keeps it to steps of 45°.
+- **Editable shape layers**: each shape is a layer of its own. While it's selected, drag its handles to
+  resize it, drag inside to move it, and change its colours, outline width, corner radius, sides, points
+  or inner radius. Click a shape later with the Shapes or Line tool (or double-click its thumbnail) to
+  edit it again. Shape layers are marked in the Layers panel; painting on one makes it an ordinary layer
+  (undo makes it a shape again).
+
+### Changed
+- New text and shape layers are numbered among their kind ("Star 1", "Star 2").
+- Layer thumbnails wait until the mouse button is let go, so a drag never stutters while they redraw.
+
 ## 0.5.5 — 2026-12-16
 
 Text.

@@ -12,7 +12,7 @@ import { useSyncExternalStore } from "react";
 import type { Doc } from "../engine/document";
 import type { SelectMode } from "../engine/selection";
 
-export type ToolId = "move-pixels" | "move-selection" | "select-rect" | "select-lasso" | "select-ellipse" | "magic-wand" | "brush" | "pencil" | "eraser" | "paint-bucket" | "gradient" | "clone" | "spot-heal" | "heal" | "patch" | "red-eye" | "recolor" | "dodge" | "burn" | "sponge" | "smudge" | "blur-brush" | "sharpen-brush" | "text" | "picker" | "pan" | "zoom";
+export type ToolId = "move-pixels" | "move-selection" | "select-rect" | "select-lasso" | "select-ellipse" | "magic-wand" | "brush" | "pencil" | "eraser" | "paint-bucket" | "gradient" | "clone" | "spot-heal" | "heal" | "patch" | "red-eye" | "recolor" | "dodge" | "burn" | "sponge" | "smudge" | "blur-brush" | "sharpen-brush" | "text" | "shape" | "line" | "picker" | "pan" | "zoom";
 
 export const SELECT_TOOLS: ToolId[] = ["select-rect", "select-lasso", "select-ellipse", "magic-wand"];
 export const isSelectTool = (tool: ToolId) => SELECT_TOOLS.includes(tool);

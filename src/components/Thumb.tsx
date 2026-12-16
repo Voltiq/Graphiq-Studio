@@ -2,15 +2,30 @@ import { useEffect, useRef } from "react";
 import type { Doc, Layer } from "../engine/document";
 import { thumbnail } from "../engine/renderer";
 
-/** Thumbnails are drawn one at a time, when the window is idle. */
+/**
+ * Thumbnails are drawn one at a time, when the window is idle, and never while a button is held: a
+ * thumbnail reads pixels back from the GPU, which stalls the frame (a drag would stutter every time).
+ */
 const queue = new Map<HTMLCanvasElement, () => void>();
 let scheduled = false;
+let held = 0;
+if (typeof window !== "undefined") {
+  window.addEventListener("pointerdown", () => (held = Date.now()), true);
+  const up = () => {
+    held = 0;
+    if (queue.size) schedule();
+  };
+  window.addEventListener("pointerup", up, true);
+  window.addEventListener("pointercancel", up, true);
+}
 
 function schedule() {
   if (scheduled) return;
   scheduled = true;
   const run = () => {
     scheduled = false;
+    // Held (for less than a minute, in case a release was missed): wait for it.
+    if (held && Date.now() - held < 60000) return;
     const next = queue.entries().next();
     if (next.done) return;
     const [canvas, draw] = next.value;

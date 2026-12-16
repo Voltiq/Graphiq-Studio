@@ -208,9 +208,14 @@ size; wider ones at a reduced size, which matches an exact Gaussian to within on
       tilt
 - [x] Text (`T`): fonts on this PC, size, weight, tracking, leading, alignment, colour; editable text layers;
       on-canvas editing
-- [ ] Shapes (`O` twice, `A` cycles shape): rectangle, rounded rectangle, ellipse, polygon, star, arrow, line
+- [x] Shapes (`O` twice, `A` cycles shape): rectangle, rounded rectangle, ellipse, polygon, star, arrow, line
       (`O`) with caps; fill and stroke; editable shape layers
 - [ ] Pen tool: Bézier paths, convert to selection, stroke and fill paths, Paths panel
+
+**Measured for v0.5.6** (8000 × 6000): dragging out a star across most of the image keeps frames at 7 ms
+(median; p95 15); resizing or moving it afterwards at 7 ms (median; p95 34–38, the cost of compositing the
+170 or so tiles it covers). While a shape is dragged at a low zoom it is drawn at screen resolution, and
+at full resolution when the button is let go. Lines draw at 7 ms (median; p95 11).
 
 **Measured for v0.5.5** (8000 × 6000): the fonts on this PC (193 families) are listed in 0.12–0.17 s, from
 the font files themselves. Typing 400 px text keeps frames at 7 ms (median; p95 9–10).

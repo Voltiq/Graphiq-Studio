@@ -2861,3 +2861,23 @@ button {
   flex: 1;
   justify-content: center;
 }
+
+.viewport.tool-shape,
+.viewport.tool-line {
+  cursor: crosshair;
+}
+
+/* ----- Shape tool options ----- */
+
+.shape-swatch {
+  display: inline-block;
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-right: var(--space-050);
+  border-radius: 3px;
+  vertical-align: -2px;
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+.cap-select {
+  width: 6.5rem;
+}

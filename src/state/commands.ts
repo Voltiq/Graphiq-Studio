@@ -5,7 +5,7 @@
  * (paint.net/doc/latest/KeyboardMouseCommands.html).
  */
 
-import { textSession } from "./text";
+import { liveSession } from "./live";
 import { defineTipFromSelection } from "./brushes";
 import { t } from "../lib/i18n";
 import { IN_TAURI, pickImages } from "../lib/api";
@@ -34,7 +34,7 @@ export interface Command {
 
 const hasDoc = () => activeDoc() !== null;
 // Undo while typing takes the new text back, even before the first step.
-const canUndo = () => !!textSession() || !!activeDoc()?.history.canUndo;
+const canUndo = () => !!liveSession() || !!activeDoc()?.history.canUndo;
 const canRedo = () => !!activeDoc()?.history.canRedo;
 const hasLayerBelow = () => {
   const d = activeDoc();
@@ -311,6 +311,8 @@ export const TOOLS: ToolDef[] = [
   { id: "blur-brush", label: "Blur brush", icon: "droplet", key: "U" },
   { id: "sharpen-brush", label: "Sharpen brush", icon: "triangle", key: "U" },
   { id: "text", label: "Text", icon: "type", key: "T" },
+  { id: "shape", label: "Shapes", icon: "shapes", key: "O" },
+  { id: "line", label: "Line", icon: "pen-line", key: "O" },
   { id: "picker", label: "Colour picker", icon: "pipette", key: "K" },
   { id: "pan", label: "Pan", icon: "hand", key: "H" },
   { id: "zoom", label: "Zoom", icon: "zoom-in", key: "Z" },

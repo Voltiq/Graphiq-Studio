@@ -593,6 +593,42 @@ export function tilesFromSource(doc: Doc, source: TexImageSource, sw: number, sh
   return tiles;
 }
 
+/**
+ * Tiles holding a picture drawn smaller than it shows (a quick draft), stretched over the image
+ * rectangle (x, y, w, h) with smooth filtering; tiles it doesn't reach stay null.
+ */
+export function tilesFromScaledSource(doc: Doc, source: TexImageSource, sw: number, sh: number, x: number, y: number, w: number, h: number): (Tile | null)[] {
+  const g = getGpu();
+  const { gl } = g;
+  const tiles: (Tile | null)[] = new Array(doc.tileCount).fill(null);
+  const x0 = Math.max(0, Math.floor(x));
+  const y0 = Math.max(0, Math.floor(y));
+  const x1 = Math.min(doc.width, Math.ceil(x + w));
+  const y1 = Math.min(doc.height, Math.ceil(y + h));
+  if (x1 <= x0 || y1 <= y0) return tiles;
+  gl.activeTexture(gl.TEXTURE0);
+  const src = createTexture(gl, sw, sh);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, sw, sh, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.useProgram(g.copy.program);
+  gl.bindVertexArray(g.quad);
+  gl.disable(gl.BLEND);
+  gl.uniform1i(g.copy.u.u_tex, 0);
+  gl.uniform1f(g.copy.u.u_alpha, 1);
+  for (const idx of doc.tilesIn(x0, y0, x1, y1)) {
+    const r = doc.tileRect(idx);
+    const tex = blankTile();
+    bindTarget(gl, tex, T, T);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, src);
+    setQuad(g.copy.u, [x - r.x, y - r.y, w, h], [0, 0, 1, 1], [T, T]);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    tiles[idx] = new Tile(tex).retain();
+  }
+  deleteTexture(gl, src);
+  return tiles;
+}
+
 /** A layer filled with one colour (straight RGBA, 0–255). */
 export function solidTiles(doc: Doc, rgba: [number, number, number, number]): (Tile | null)[] {
   const { gl } = getGpu();

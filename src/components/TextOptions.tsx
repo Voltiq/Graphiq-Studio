@@ -5,7 +5,7 @@ import { t } from "../lib/i18n";
 import { cx } from "../lib/utils";
 import { bump, useApp } from "../state/app";
 import { familyOf, fonts, loadFonts, WEIGHT_NAMES } from "../state/fonts";
-import { textSession, textTool, type TextStyle } from "../state/text";
+import { saveTextStyle, textSession, textTool, type TextStyle } from "../state/text";
 import { IconButton } from "./ui/Button";
 import { NumberField } from "./ui/Controls";
 import { Popover } from "./ui/Popover";
@@ -17,11 +17,7 @@ function setStyle(patch: Partial<TextStyle>) {
   if (s) s.setStyle(patch);
   else {
     Object.assign(textTool.style, patch);
-    try {
-      localStorage.setItem("graphiq-studio.text", JSON.stringify(textTool.style));
-    } catch {
-      // No storage.
-    }
+    saveTextStyle();
     bump();
   }
 }

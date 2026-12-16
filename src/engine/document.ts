@@ -8,6 +8,7 @@
  */
 
 import type { TextSpec } from "./text";
+import type { ShapeSpec } from "./shapes";
 import type { BlendMode } from "./blend";
 import { T } from "./context";
 import { History, type Step } from "./history";
@@ -27,6 +28,8 @@ export interface Layer {
   rev: number;
   /** A text layer: what it says and how, drawn into its tiles. Other pixel changes drop it. */
   text?: TextSpec;
+  /** A shape layer: its shape, drawn into its tiles. Other pixel changes drop it. */
+  shape?: ShapeSpec;
 }
 
 export interface View {
@@ -240,9 +243,11 @@ function combine(label: string, icon: string, steps: Step[]): Step {
 
 /** Puts new tiles into a layer, as one undoable step. `changes` maps a tile index to its new tile (null clears it). */
 export function tilesStep(doc: Doc, layer: Layer, changes: Map<number, Tile | null>, label: string, icon: string): Step {
-  // New pixels make a text layer an ordinary one (and undoing makes it text again).
+  // New pixels make a text or shape layer an ordinary one (and undoing makes it text again).
   const text = layer.text;
+  const shape = layer.shape;
   layer.text = undefined;
+  layer.shape = undefined;
   const swaps: [number, Tile | null, Tile | null][] = [];
   for (const [idx, after] of changes) {
     const before = layer.tiles[idx];
@@ -264,6 +269,7 @@ export function tilesStep(doc: Doc, layer: Layer, changes: Map<number, Tile | nu
       doc.dirty.add(s[0]);
     }
     l.text = which === 1 ? text : undefined;
+    l.shape = which === 1 ? shape : undefined;
     l.rev++;
   };
   layer.rev++;

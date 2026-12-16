@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Copy, Eye, EyeOff, Merge, Plus, SlidersHorizontal, Trash2, Type } from "lucide-react";
+import { Copy, Eye, EyeOff, Merge, Plus, SlidersHorizontal, Shapes, Trash2, Type } from "lucide-react";
 import { BLEND_MODES, BLEND_NAMES, type BlendMode } from "../engine/blend";
 import { moveLayer, sealLastStep, setActive, setLayerProps, type Doc, type Layer } from "../engine/document";
 import { t } from "../lib/i18n";
@@ -7,6 +7,7 @@ import { cx } from "../lib/utils";
 import { openDialog } from "../state/dialogs";
 import { changed, layerCommands, settle } from "../state/editor";
 import { beginText, TextSession } from "../state/text";
+import { beginShape, ShapeSession } from "../state/shapes";
 import { app, bump, useApp } from "../state/app";
 import { Thumb } from "./Thumb";
 import { IconButton } from "./ui/Button";
@@ -188,7 +189,7 @@ function LayerRow({
       }}
       onDoubleClick={(e) => {
         // A text layer's thumbnail edits its text; another's opens its properties.
-        if ((e.target as HTMLElement).closest(".layer-thumb-wrap") && layer.text) editTextLayer(doc, layer);
+        if ((e.target as HTMLElement).closest(".layer-thumb-wrap") && (layer.text || layer.shape)) editLiveLayer(doc, layer);
         else if ((e.target as HTMLElement).closest(".layer-thumb")) openDialog({ kind: "layer-props", docId: doc.id, layerId: layer.id });
         else if (!(e.target as HTMLElement).closest("button")) onStartRename();
       }}
@@ -211,6 +212,11 @@ function LayerRow({
         {layer.text && (
           <span className="layer-text-mark" data-tooltip={t("Text layer: double-click to edit")}>
             <Type size={11} aria-hidden="true" />
+          </span>
+        )}
+        {layer.shape && (
+          <span className="layer-text-mark" data-tooltip={t("Shape layer: double-click to edit")}>
+            <Shapes size={11} aria-hidden="true" />
           </span>
         )}
       </span>
@@ -239,10 +245,15 @@ function LayerRow({
   );
 }
 
-/** Switches to the text tool, editing a text layer. */
-function editTextLayer(doc: Doc, layer: Layer) {
+/** Switches to the text or shape tool, editing a text or shape layer. */
+function editLiveLayer(doc: Doc, layer: Layer) {
   settle(doc);
-  app.tool = "text";
-  beginText(TextSession.edit(doc, layer));
+  if (layer.text) {
+    app.tool = "text";
+    beginText(TextSession.edit(doc, layer));
+  } else if (layer.shape) {
+    app.tool = layer.shape.kind === "line" ? "line" : "shape";
+    beginShape(ShapeSession.edit(doc, layer));
+  }
   bump();
 }
