@@ -7,7 +7,8 @@ import { closeDialog } from "../state/dialogs";
 import { changed } from "../state/editor";
 import { Modal } from "./Modal";
 import { Button } from "./ui/Button";
-import { Checkbox, SliderField } from "./ui/Controls";
+import { Checkbox, Segmented, SliderField } from "./ui/Controls";
+import { Select } from "./ui/Select";
 
 /**
  * Any adjustment with values: a slider (or checkbox) for each, the change on
@@ -17,6 +18,7 @@ import { Checkbox, SliderField } from "./ui/Controls";
 export function AdjustDialog({ doc, def }: { doc: Doc; def: AdjustDef }) {
   const [values, setValues] = useState<Params>(() => ({ ...defaults(def), ...lastParams[def.id] }));
   const [preview, setPreview] = useState(true);
+  const [group, setGroup] = useState(def.defaultGroup ?? def.groups?.[0]?.key ?? "");
   const live = useRef<AdjustPreview | null>(null);
   const valuesRef = useRef(values);
   valuesRef.current = values;
@@ -79,8 +81,33 @@ export function AdjustDialog({ doc, def }: { doc: Doc; def: AdjustDef }) {
       }
     >
       <div className="adjust-fields">
-        {def.params.map((p) =>
-          p.check ? (
+        {def.groups && (
+          <div className="form-field adjust-choice">
+            <span className="form-label">{t(def.groupLabel ?? "Range")}</span>
+            {def.groups.length <= 3 ? (
+              <Segmented
+                label={t(def.groupLabel ?? "Range")}
+                value={group}
+                onChange={setGroup}
+                options={def.groups.map((g) => ({ value: g.key, label: t(g.label) }))}
+              />
+            ) : (
+              <Select
+                label={t(def.groupLabel ?? "Range")}
+                value={group}
+                onChange={setGroup}
+                options={def.groups.map((g) => ({ value: g.key, label: t(g.label) }))}
+              />
+            )}
+          </div>
+        )}
+        {[...def.params.filter((p) => p.group === group), ...def.params.filter((p) => !p.group)].map((p) =>
+          p.options ? (
+            <div key={p.key} className="form-field adjust-choice">
+              <span className="form-label">{t(p.label)}</span>
+              <Select<number> label={t(p.label)} value={values[p.key]} onChange={(v) => set(p.key, v)} options={p.options.map((o) => ({ value: o.value, label: t(o.label) }))} />
+            </div>
+          ) : p.check ? (
             <Checkbox key={p.key} checked={values[p.key] > 0.5} onChange={(v) => set(p.key, v ? 1 : 0)}>
               {t(p.label)}
             </Checkbox>

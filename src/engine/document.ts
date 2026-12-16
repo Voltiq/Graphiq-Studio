@@ -65,6 +65,8 @@ export interface AdjustView {
   readonly layerId: number;
   /** It changes empty tiles too, so they count as having pixels. */
   readonly touchesEmpty: boolean;
+  /** GPU work per tile, in compositing passes, for the frame budget. */
+  readonly cost: number;
   /** Tile `idx` adjusted, or undefined to use the layer's own. */
   render(idx: number): WebGLTexture | undefined;
 }

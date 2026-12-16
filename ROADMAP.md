@@ -125,10 +125,15 @@ screen and nothing else happening, the marching ants cost under 1 % of one core.
       (`Ctrl+Shift+G`), Posterize (`Ctrl+Shift+P`), Threshold; at once: Invert (`Ctrl+Shift+I`), Invert alpha
       (`Ctrl+Alt+I`), Sepia (`Ctrl+Shift+E`)
 - [x] Levels (`Ctrl+L`, per channel, eyedroppers), Curves (`Ctrl+Shift+M`, per channel, points)
-- [ ] Hue / Saturation per colour range, Colour balance (shadows / midtones / highlights), Channel mixer,
-      Photo filter, Selective colour, Shadows / highlights, Gradient map
+- [x] Hue / Saturation per colour range, Colour balance (shadows / midtones / highlights), Channel mixer,
+      Photo filter, Selective colour
+- [ ] Shadows / highlights, Gradient map
 - [ ] Auto level (`Ctrl+Shift+L`), auto contrast, auto colour
 - [ ] Histogram panel (RGB, luminance, per channel), live under the pointer
+
+**Measured for v0.3.3** (8000 × 6000, test build, real input): dragging a Selective colour or Hue / Saturation
+slider keeps frames at 7 ms (95th percentile; before the heavier programs were charged more of the frame
+budget, 30 ms); OK 0.21–0.27 s.
 
 **Measured for v0.3.2** (8000 × 6000, test build, real input): Levels opens with its histogram in 0.11 s,
 Curves in 0.08 s; dragging a handle or a curve point keeps frames at 7 ms; OK about 0.25 s.

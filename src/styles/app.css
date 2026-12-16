@@ -1940,6 +1940,12 @@ button {
   flex-direction: column;
   gap: var(--space-200);
 }
+.adjust-choice > .segmented {
+  align-self: flex-start;
+}
+.adjust-choice {
+  margin-bottom: 0;
+}
 
 /* Levels and Curves */
 .tone-top {

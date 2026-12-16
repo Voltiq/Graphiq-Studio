@@ -30,6 +30,10 @@ export interface ParamSpec {
   bipolar?: boolean;
   /** A checkbox (0 or 1) instead of a slider. */
   check?: boolean;
+  /** A choice of these values instead of a slider. */
+  options?: { value: number; label: string }[];
+  /** Shown only while this group (one of the adjustment's `groups`) is picked. */
+  group?: string;
 }
 
 export type AdjustId =
@@ -45,7 +49,11 @@ export type AdjustId =
   | "threshold"
   | "whiteBalance"
   | "levels"
-  | "curves";
+  | "curves"
+  | "colorBalance"
+  | "channelMixer"
+  | "photoFilter"
+  | "selectiveColor";
 
 export interface AdjustDef {
   id: AdjustId;
@@ -62,6 +70,16 @@ export interface AdjustDef {
   lut?: boolean;
   /** Its own dialog instead of the sliders. */
   dialog?: "levels" | "curves";
+  /** Values shown a group at a time (tone ranges, output channels, colours), picked in the dialog. */
+  groups?: { key: string; label: string }[];
+  /** What the groups are, for the label over the picker. */
+  groupLabel?: string;
+  /** The group the dialog opens on (the first if not given). */
+  defaultGroup?: string;
+  /** How heavy its program is per pixel, in compositing passes (1 if not given), so the preview keeps frames even. */
+  cost?: number;
+  /** Changes nothing at its defaults, so OK there makes no history step. */
+  neutralAtDefaults?: boolean;
 }
 
 export type Params = Record<string, number>;
@@ -72,6 +90,47 @@ function def(d: Omit<AdjustDef, "glsl"> & { body: string }): AdjustDef {
   const { body, ...rest } = d;
   return { ...rest, glsl: `${decl(d.params)}\n${body}` };
 }
+
+const COLOUR_RANGES = [
+  ["reds", "Reds"],
+  ["yellows", "Yellows"],
+  ["greens", "Greens"],
+  ["cyans", "Cyans"],
+  ["blues", "Blues"],
+  ["magentas", "Magentas"],
+] as const;
+
+const TONE_RANGES = [
+  ["shadows", "Shadows"],
+  ["midtones", "Midtones"],
+  ["highlights", "Highlights"],
+] as const;
+
+const SELECTIVE_RANGES = [...COLOUR_RANGES, ["whites", "Whites"], ["neutrals", "Neutrals"], ["blacks", "Blacks"]] as const;
+
+/** Photoshop's photo filters and their colours. */
+export const PHOTO_FILTERS: [string, string][] = [
+  ["Warming (85)", "#EC8A00"],
+  ["Warming (LBA)", "#FA9600"],
+  ["Warming (81)", "#EBB113"],
+  ["Cooling (80)", "#006DFF"],
+  ["Cooling (LBB)", "#005DFF"],
+  ["Cooling (82)", "#00B5FF"],
+  ["Red", "#EA1A1A"],
+  ["Orange", "#F28419"],
+  ["Yellow", "#F9E31C"],
+  ["Green", "#19C919"],
+  ["Cyan", "#1DCBEA"],
+  ["Blue", "#1D35EA"],
+  ["Violet", "#9B1DEA"],
+  ["Magenta", "#E318E3"],
+  ["Sepia", "#AC7A33"],
+  ["Deep red", "#FF0000"],
+  ["Deep blue", "#0022CD"],
+  ["Deep emerald", "#008C00"],
+  ["Deep yellow", "#FFD500"],
+  ["Underwater", "#00C1B1"],
+];
 
 export const ADJUSTMENTS: AdjustDef[] = [
   def({
@@ -96,6 +155,7 @@ export const ADJUSTMENTS: AdjustDef[] = [
   }),
   def({
     id: "brightnessContrast",
+    neutralAtDefaults: true,
     name: "Brightness / Contrast",
     icon: "sun",
     keys: ["Ctrl+Shift+T"],
@@ -116,32 +176,219 @@ vec4 adjust(vec4 c) {
     name: "Hue / Saturation",
     icon: "palette",
     keys: ["Ctrl+Shift+U", "Ctrl+U"],
+    neutralAtDefaults: true,
+    cost: 4,
+    groupLabel: "Range",
+    groups: [{ key: "master", label: "Master" }, ...COLOUR_RANGES.map(([key, label]) => ({ key, label }))],
     params: [
-      { key: "hue", label: "Hue", min: -180, max: 180, default: 0, unit: "°", bipolar: true },
-      { key: "saturation", label: "Saturation", min: -100, max: 100, default: 0, bipolar: true },
-      { key: "lightness", label: "Lightness", min: -100, max: 100, default: 0, bipolar: true },
-      { key: "colorize", label: "Colourise", min: 0, max: 1, default: 0, check: true },
+      { key: "hue", label: "Hue", min: -180, max: 180, default: 0, unit: "°", bipolar: true, group: "master" },
+      { key: "saturation", label: "Saturation", min: -100, max: 100, default: 0, bipolar: true, group: "master" },
+      { key: "lightness", label: "Lightness", min: -100, max: 100, default: 0, bipolar: true, group: "master" },
+      { key: "colorize", label: "Colourise", min: 0, max: 1, default: 0, check: true, group: "master" },
+      ...COLOUR_RANGES.flatMap(([k]): ParamSpec[] => [
+        { key: `${k}Hue`, label: "Hue", min: -180, max: 180, default: 0, unit: "°", bipolar: true, group: k },
+        { key: `${k}Saturation`, label: "Saturation", min: -100, max: 100, default: 0, bipolar: true, group: k },
+        { key: `${k}Lightness`, label: "Lightness", min: -100, max: 100, default: 0, bipolar: true, group: k },
+      ]),
     ],
     body: `
+// How much a hue (degrees) belongs to the range around the centre: all within 15°, none past 45°.
+float rangeWeight(float h, float centre) {
+  float d = abs(mod(h - centre + 540.0, 360.0) - 180.0);
+  return clamp((45.0 - d) / 30.0, 0.0, 1.0);
+}
 vec4 adjust(vec4 c) {
   vec3 hsl = rgb2hsl(c.rgb);
-  float s = u_saturation / 100.0;
+  float hue = u_hue, sat = u_saturation, light = u_lightness;
+  if (u_colorize < 0.5) {
+    // The colour ranges add to the master values, by how much the pixel's hue is theirs (greys are none).
+    float h = hsl.x * 360.0;
+    float k = smoothstep(0.0, 0.1, max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)));
+    vec3 r = rangeWeight(h, 0.0) * vec3(u_redsHue, u_redsSaturation, u_redsLightness)
+      + rangeWeight(h, 60.0) * vec3(u_yellowsHue, u_yellowsSaturation, u_yellowsLightness)
+      + rangeWeight(h, 120.0) * vec3(u_greensHue, u_greensSaturation, u_greensLightness)
+      + rangeWeight(h, 180.0) * vec3(u_cyansHue, u_cyansSaturation, u_cyansLightness)
+      + rangeWeight(h, 240.0) * vec3(u_bluesHue, u_bluesSaturation, u_bluesLightness)
+      + rangeWeight(h, 300.0) * vec3(u_magentasHue, u_magentasSaturation, u_magentasLightness);
+    hue += r.x * k;
+    sat += r.y * k;
+    light += r.z * k;
+  }
+  float s = clamp(sat / 100.0, -1.0, 1.0);
   if (u_colorize > 0.5) {
     // Every pixel takes the hue; saturation starts at a quarter.
-    hsl.x = fract((u_hue + 360.0) / 360.0);
+    hsl.x = fract((hue + 360.0) / 360.0);
     hsl.y = s >= 0.0 ? 0.25 + 0.75 * s : 0.25 * (1.0 + s);
   } else {
-    hsl.x = fract(hsl.x + u_hue / 360.0 + 1.0);
+    hsl.x = fract(hsl.x + hue / 360.0 + 1.0);
     hsl.y = clamp(hsl.y * (1.0 + s), 0.0, 1.0);
   }
   vec3 v = hsl2rgb(hsl);
-  float l = u_lightness / 100.0;
+  float l = clamp(light / 100.0, -1.0, 1.0);
   v = l >= 0.0 ? mix(v, vec3(1.0), l) : mix(v, vec3(0.0), -l);
   return vec4(v, c.a);
 }`,
   }),
   def({
+    id: "colorBalance",
+    name: "Colour balance",
+    icon: "scale",
+    neutralAtDefaults: true,
+    cost: 4,
+    groupLabel: "Tones",
+    groups: TONE_RANGES.map(([key, label]) => ({ key, label })),
+    defaultGroup: "midtones",
+    params: [
+      ...TONE_RANGES.flatMap(([k]): ParamSpec[] => [
+        { key: `${k}CyanRed`, label: "Cyan – red", min: -100, max: 100, default: 0, bipolar: true, group: k },
+        { key: `${k}MagentaGreen`, label: "Magenta – green", min: -100, max: 100, default: 0, bipolar: true, group: k },
+        { key: `${k}YellowBlue`, label: "Yellow – blue", min: -100, max: 100, default: 0, bipolar: true, group: k },
+      ]),
+      { key: "preserve", label: "Keep the brightness", min: 0, max: 1, default: 1, check: true },
+    ],
+    body: `
+// How much a value belongs to the shadows, midtones and highlights (as GIMP weighs them).
+vec3 toneWeights(float v) {
+  const float a = 0.25, b = 0.333, s = 0.7;
+  return vec3(
+    clamp((v - b) / -a + 0.5, 0.0, 1.0) * s,
+    clamp((v - b) / a + 0.5, 0.0, 1.0) * clamp((v + b - 1.0) / -a + 0.5, 0.0, 1.0) * s,
+    clamp((v + b - 1.0) / a + 0.5, 0.0, 1.0) * s);
+}
+vec4 adjust(vec4 c) {
+  mat3 m = mat3(
+    vec3(u_shadowsCyanRed, u_shadowsMagentaGreen, u_shadowsYellowBlue),
+    vec3(u_midtonesCyanRed, u_midtonesMagentaGreen, u_midtonesYellowBlue),
+    vec3(u_highlightsCyanRed, u_highlightsMagentaGreen, u_highlightsYellowBlue)) / 100.0;
+  vec3 o;
+  for (int i = 0; i < 3; i++) {
+    vec3 w = toneWeights(c.rgb[i]);
+    o[i] = c.rgb[i] + w.x * m[0][i] + w.y * m[1][i] + w.z * m[2][i];
+  }
+  o = clamp(o, 0.0, 1.0);
+  if (u_preserve > 0.5) {
+    vec3 h = rgb2hsl(o);
+    h.z = rgb2hsl(c.rgb).z;
+    o = hsl2rgb(h);
+  }
+  return vec4(o, c.a);
+}`,
+  }),
+  def({
+    id: "channelMixer",
+    name: "Channel mixer",
+    icon: "git-merge",
+    neutralAtDefaults: true,
+    groupLabel: "Output channel",
+    groups: [
+      { key: "red", label: "Red" },
+      { key: "green", label: "Green" },
+      { key: "blue", label: "Blue" },
+    ],
+    params: [
+      ...(["red", "green", "blue"] as const).flatMap((out): ParamSpec[] => [
+        { key: `${out}Red`, label: "Red", min: -200, max: 200, default: out === "red" ? 100 : 0, unit: "%", bipolar: true, group: out },
+        { key: `${out}Green`, label: "Green", min: -200, max: 200, default: out === "green" ? 100 : 0, unit: "%", bipolar: true, group: out },
+        { key: `${out}Blue`, label: "Blue", min: -200, max: 200, default: out === "blue" ? 100 : 0, unit: "%", bipolar: true, group: out },
+        { key: `${out}Constant`, label: "Constant", min: -200, max: 200, default: 0, unit: "%", bipolar: true, group: out },
+      ]),
+      { key: "monochrome", label: "Monochrome (from the red output)", min: 0, max: 1, default: 0, check: true },
+    ],
+    body: `
+vec4 adjust(vec4 c) {
+  vec3 v = c.rgb;
+  vec3 o = vec3(
+    dot(v, vec3(u_redRed, u_redGreen, u_redBlue)) + u_redConstant,
+    dot(v, vec3(u_greenRed, u_greenGreen, u_greenBlue)) + u_greenConstant,
+    dot(v, vec3(u_blueRed, u_blueGreen, u_blueBlue)) + u_blueConstant) / 100.0;
+  if (u_monochrome > 0.5) o = vec3(o.r);
+  return vec4(o, c.a);
+}`,
+  }),
+  def({
+    id: "photoFilter",
+    name: "Photo filter",
+    icon: "camera",
+    cost: 3,
+    params: [
+      { key: "filter", label: "Filter", min: 0, max: PHOTO_FILTERS.length - 1, default: 0, options: PHOTO_FILTERS.map(([label], value) => ({ value, label })) },
+      { key: "density", label: "Density", min: 0, max: 100, default: 25, unit: "%" },
+      { key: "preserve", label: "Keep the brightness", min: 0, max: 1, default: 1, check: true },
+    ],
+    body: `
+const vec3 FILTERS[${PHOTO_FILTERS.length}] = vec3[](${PHOTO_FILTERS.map(([, hex]) => {
+      const n = parseInt(hex.slice(1), 16);
+      return `vec3(${((n >> 16) & 255) / 255}, ${((n >> 8) & 255) / 255}, ${(n & 255) / 255})`;
+    }).join(", ")});
+vec4 adjust(vec4 c) {
+  // Light through a coloured filter: each channel scaled by the filter's, by the density.
+  vec3 f = FILTERS[int(u_filter + 0.5)];
+  vec3 o = mix(c.rgb, c.rgb * f, u_density / 100.0);
+  if (u_preserve > 0.5) {
+    vec3 h = rgb2hsl(clamp(o, 0.0, 1.0));
+    h.z = rgb2hsl(c.rgb).z;
+    o = hsl2rgb(h);
+  }
+  return vec4(o, c.a);
+}`,
+  }),
+  def({
+    id: "selectiveColor",
+    name: "Selective colour",
+    icon: "pipette",
+    neutralAtDefaults: true,
+    cost: 4,
+    groupLabel: "Colours",
+    groups: SELECTIVE_RANGES.map(([key, label]) => ({ key, label })),
+    params: [
+      ...SELECTIVE_RANGES.flatMap(([k]): ParamSpec[] => [
+        { key: `${k}Cyan`, label: "Cyan", min: -100, max: 100, default: 0, unit: "%", bipolar: true, group: k },
+        { key: `${k}Magenta`, label: "Magenta", min: -100, max: 100, default: 0, unit: "%", bipolar: true, group: k },
+        { key: `${k}Yellow`, label: "Yellow", min: -100, max: 100, default: 0, unit: "%", bipolar: true, group: k },
+        { key: `${k}Black`, label: "Black", min: -100, max: 100, default: 0, unit: "%", bipolar: true, group: k },
+      ]),
+      {
+        key: "relative",
+        label: "Method",
+        min: 0,
+        max: 1,
+        default: 1,
+        options: [
+          { value: 1, label: "Relative" },
+          { value: 0, label: "Absolute" },
+        ],
+      },
+    ],
+    body: `
+// One range's change to the channels: cyan, magenta and yellow take from red, green and blue, black
+// from all three; relative changes by how much ink there is already.
+vec3 inks(vec3 v, vec4 a) {
+  a /= 100.0;
+  vec3 d = ((-1.0 - a.xyz) * a.w - a.xyz) * (u_relative > 0.5 ? 1.0 - v : vec3(1.0));
+  return clamp(d, -v, 1.0 - v);
+}
+vec4 adjust(vec4 c) {
+  vec3 v = c.rgb;
+  float hi = max(v.r, max(v.g, v.b)), lo = min(v.r, min(v.g, v.b));
+  float mid = v.r + v.g + v.b - hi - lo;
+  vec3 d = vec3(0.0);
+  // The colours: the step from the largest channel to the middle one for red, green and blue,
+  // from the middle one to the smallest for yellow, cyan and magenta.
+  if (v.r == hi) d += (hi - mid) * inks(v, vec4(u_redsCyan, u_redsMagenta, u_redsYellow, u_redsBlack));
+  if (v.g == hi) d += (hi - mid) * inks(v, vec4(u_greensCyan, u_greensMagenta, u_greensYellow, u_greensBlack));
+  if (v.b == hi) d += (hi - mid) * inks(v, vec4(u_bluesCyan, u_bluesMagenta, u_bluesYellow, u_bluesBlack));
+  if (v.b == lo) d += (mid - lo) * inks(v, vec4(u_yellowsCyan, u_yellowsMagenta, u_yellowsYellow, u_yellowsBlack));
+  if (v.r == lo) d += (mid - lo) * inks(v, vec4(u_cyansCyan, u_cyansMagenta, u_cyansYellow, u_cyansBlack));
+  if (v.g == lo) d += (mid - lo) * inks(v, vec4(u_magentasCyan, u_magentasMagenta, u_magentasYellow, u_magentasBlack));
+  if (lo > 0.5) d += (lo - 0.5) * 2.0 * inks(v, vec4(u_whitesCyan, u_whitesMagenta, u_whitesYellow, u_whitesBlack));
+  if (hi < 0.5) d += (0.5 - hi) * 2.0 * inks(v, vec4(u_blacksCyan, u_blacksMagenta, u_blacksYellow, u_blacksBlack));
+  d += max(0.0, 1.0 - (abs(hi - 0.5) + abs(lo - 0.5))) * inks(v, vec4(u_neutralsCyan, u_neutralsMagenta, u_neutralsYellow, u_neutralsBlack));
+  return vec4(v + d, c.a);
+}`,
+  }),
+  def({
     id: "exposure",
+    neutralAtDefaults: true,
     name: "Exposure",
     icon: "aperture",
     params: [
@@ -159,6 +406,7 @@ vec4 adjust(vec4 c) {
   }),
   def({
     id: "vibrance",
+    neutralAtDefaults: true,
     name: "Vibrance",
     icon: "droplets",
     params: [
@@ -178,6 +426,7 @@ vec4 adjust(vec4 c) {
   }),
   def({
     id: "whiteBalance",
+    neutralAtDefaults: true,
     name: "White balance",
     icon: "thermometer",
     params: [
@@ -283,16 +532,8 @@ export function defaults(d: AdjustDef): Params {
 /** Whether `p` (and `lut`) change nothing (an adjustment at its defaults that are a no-op). */
 export function isIdentity(d: AdjustDef, p: Params, lut?: Lut | null): boolean {
   if (d.lut) return !lut || isIdentityLut(lut);
-  if (!d.params.length) return false;
-  const neutral: Partial<Record<AdjustId, Params>> = {
-    brightnessContrast: { brightness: 0, contrast: 0 },
-    hueSaturation: { hue: 0, saturation: 0, lightness: 0, colorize: 0 },
-    exposure: { exposure: 0, offset: 0, gamma: 1 },
-    vibrance: { vibrance: 0, saturation: 0 },
-    whiteBalance: { temperature: 0, tint: 0 },
-  };
-  const n = neutral[d.id];
-  return !!n && Object.entries(n).every(([k, v]) => p[k] === v);
+  if (!d.neutralAtDefaults) return false;
+  return d.params.every((s) => (p[s.key] ?? s.default) === s.default);
 }
 
 const HELPERS = `
@@ -448,6 +689,7 @@ let previewTex: WebGLTexture | null = null;
 export class AdjustPreview implements AdjustView {
   readonly layerId: number;
   readonly touchesEmpty: boolean;
+  readonly cost: number;
   private params: Params;
   private lut: Lut | null;
   private on = true;
@@ -461,6 +703,7 @@ export class AdjustPreview implements AdjustView {
   ) {
     this.layerId = layer.id;
     this.touchesEmpty = !!d.touchesEmpty;
+    this.cost = d.cost ?? 1;
     this.params = { ...params };
     this.lut = lut;
     doc.adjusting = this;

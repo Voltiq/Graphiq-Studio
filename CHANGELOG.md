@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.3 — 2026-12-16
+
+More colour adjustments.
+
+### Added
+- **Colour balance**: cyan–red, magenta–green and yellow–blue for the shadows, midtones and highlights,
+  keeping the brightness if you like.
+- **Channel mixer**: each output channel as a mix of red, green and blue plus a constant, or monochrome.
+- **Photo filter**: Photoshop's twenty filters (warming, cooling, colours, deep tones, underwater) with a
+  density, keeping the brightness if you like.
+- **Selective colour**: cyan, magenta, yellow and black for reds, yellows, greens, cyans, blues, magentas,
+  whites, neutrals and blacks, relative or absolute.
+- **Hue / Saturation** now also changes one colour range at a time (reds, yellows, greens, cyans, blues,
+  magentas) on top of the master values.
+
+### Changed
+- Heavier adjustments preview a few tiles fewer each frame, so dragging their sliders on a big image stays
+  smooth.
+
 ## 0.3.2 — 2026-12-16
 
 Levels and Curves.

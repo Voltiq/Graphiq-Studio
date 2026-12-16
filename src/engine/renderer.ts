@@ -204,7 +204,7 @@ export function processDirty(doc: Doc, visible: number[] | null, budget = 600, m
     if (spent >= budget || performance.now() > until) break;
     doc.dirty.delete(idx);
     if (idx >= doc.tileCount) continue;
-    spent += compositeTile(doc, idx) + 1 + (doc.adjusting ? 1 : 0);
+    spent += compositeTile(doc, idx) + 1 + (doc.adjusting?.cost ?? 0);
   }
   return doc.dirty.size > 0;
 }
