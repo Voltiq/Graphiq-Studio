@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.3 — 2026-12-16
+
+Stylise effects, under Effects → Stylise.
+
+### Added
+- **Emboss**: a relief lit from any angle, in grey or keeping the colours.
+- **Find edges**: dark edges on white, or light edges on black.
+- **Outline**: a line in the primary colour along the edges of the picture and round cut-outs, as thick
+  as you like.
+- **Oil paint**: smooths each area into flat strokes while keeping edges, with brush size and sharpness.
+- **Pixelate**: squares of the average colour, 2 to 200 px.
+- **Crystallise**: irregular cells of flat colour, with a choice of pattern.
+- **Halftone**: printers' dots, in four inks or black and white, at any size and angle.
+- **Glow**: light spreading from the bright parts of the picture.
+
 ## 0.4.2 — 2026-12-16
 
 Noise, and two fixes.

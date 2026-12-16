@@ -131,6 +131,11 @@ screen and nothing else happening, the marching ants cost under 1 % of one core.
 - [x] Auto level (`Ctrl+Shift+L`), auto contrast (`Ctrl+Alt+Shift+L`), auto colour (`Ctrl+Alt+Shift+B`)
 - [x] Histogram panel (RGB, luminance, per channel), live under the pointer
 
+**Measured for v0.4.3** (8000 × 6000, test build, real input, the PC as busy as for v0.4.2): every
+Stylise effect applies in 0.26–0.83 s (outline at a 20 px thickness the slowest). Dragging a slider keeps a
+7 ms median frame, p95 30–47 ms. Pixelate averages each cell from the mipmapped picture: reading every
+pixel on each step of the slider held frames at 90 ms.
+
 **Measured for v0.4.2** (8000 × 6000, test build, real input, with the PC busier than for 0.4.1: the
 0.4.1 blurs measured 1.3–2× slower in the same run): add noise applies in 0.2–0.4 s, reduce noise in
 0.5–0.6 s, median and dust and scratches at a 30–50 px radius in 1.0–1.7 s (a 7 × 7 grid past a 5 px radius;
@@ -177,7 +182,7 @@ follows; OK 0.24 s, invert 0.23 s, undo and redo under 50 ms.
 - [x] Blur: Gaussian, box, motion, radial (spin and zoom), surface (edge-preserving), lens blur with bokeh,
       tilt-shift; Sharpen: unsharp mask, smart sharpen, high pass
 - [x] Noise: add noise (uniform, Gaussian, monochrome), reduce noise, median, dust and scratches
-- [ ] Stylise: emboss, find edges, outline, oil paint, pixelate, crystallise, halftone, glow
+- [x] Stylise: emboss, find edges, outline, oil paint, pixelate, crystallise, halftone, glow
 - [ ] Distort: twirl, pinch / bulge, ripple, wave, polar coordinates, spherise, displace
 - [ ] Render: clouds, fractal noise, vignette, lens flare
 - [x] Repeat last effect (`Ctrl+F`); every filter previews live on the canvas and in its dialog

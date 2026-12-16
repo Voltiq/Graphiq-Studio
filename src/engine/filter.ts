@@ -78,7 +78,15 @@ export type FilterId =
   | "addNoise"
   | "reduceNoise"
   | "median"
-  | "dustScratches";
+  | "dustScratches"
+  | "emboss"
+  | "findEdges"
+  | "outline"
+  | "oilPaint"
+  | "pixelate"
+  | "crystallise"
+  | "halftone"
+  | "glow";
 
 export interface FilterDef {
   id: FilterId;

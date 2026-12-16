@@ -5,8 +5,9 @@ import type { FilterDef, FilterId } from "../filter";
 import { BLUR_FILTERS } from "./blur";
 import { DETAIL_FILTERS } from "./detail";
 import { NOISE_FILTERS } from "./noise";
+import { STYLISE_FILTERS } from "./stylise";
 
-export const FILTERS: FilterDef[] = [...BLUR_FILTERS, ...DETAIL_FILTERS, ...NOISE_FILTERS];
+export const FILTERS: FilterDef[] = [...BLUR_FILTERS, ...DETAIL_FILTERS, ...NOISE_FILTERS, ...STYLISE_FILTERS];
 
 export const FILTER: Record<FilterId, FilterDef> = Object.fromEntries(FILTERS.map((d) => [d.id, d])) as Record<FilterId, FilterDef>;
 
