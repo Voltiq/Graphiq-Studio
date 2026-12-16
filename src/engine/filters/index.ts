@@ -7,8 +7,9 @@ import { DETAIL_FILTERS } from "./detail";
 import { NOISE_FILTERS } from "./noise";
 import { STYLISE_FILTERS } from "./stylise";
 import { DISTORT_FILTERS } from "./distort";
+import { RENDER_FILTERS } from "./render";
 
-export const FILTERS: FilterDef[] = [...BLUR_FILTERS, ...DETAIL_FILTERS, ...NOISE_FILTERS, ...STYLISE_FILTERS, ...DISTORT_FILTERS];
+export const FILTERS: FilterDef[] = [...BLUR_FILTERS, ...DETAIL_FILTERS, ...NOISE_FILTERS, ...STYLISE_FILTERS, ...DISTORT_FILTERS, ...RENDER_FILTERS];
 
 export const FILTER: Record<FilterId, FilterDef> = Object.fromEntries(FILTERS.map((d) => [d.id, d])) as Record<FilterId, FilterDef>;
 

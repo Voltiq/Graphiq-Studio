@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.5 — 2026-12-16
+
+Render effects, under Effects → Render. This completes v0.4: filters and effects.
+
+### Added
+- **Clouds**: soft clouds from the primary colour to the secondary, at any size and roughness.
+- **Fractal noise**: smooth, turbulent or ridged noise in grey, with detail, roughness and contrast.
+- **Vignette**: darkens (or lightens) towards the edges, with the clear middle, softness, roundness and
+  centre to set.
+- **Lens flare**: a light with rays, a ring of colour and reflections along the lens, for a zoom, prime
+  or anamorphic lens; click the canvas to place the light.
+- Clouds and fractal noise can replace the layer or blend with it (multiply, screen, overlay or
+  difference), at any opacity. Clouds, fractal noise and lens flare also work on an empty layer.
+
 ## 0.4.4 — 2026-12-16
 
 Distort effects, under Effects → Distort. Twirl, pinch / bulge, spherise and ripple take their centre

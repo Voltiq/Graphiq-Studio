@@ -74,4 +74,5 @@ export const EFFECTS_MENU: { label: string; icon: string; items: FilterId[] }[] 
   { label: "Noise", icon: "chart-scatter", items: ["addNoise", "reduceNoise", "median", "dustScratches"] },
   { label: "Stylise", icon: "palette", items: ["emboss", "findEdges", "outline", "oilPaint", "pixelate", "crystallise", "halftone", "glow"] },
   { label: "Distort", icon: "shapes", items: ["twirl", "pinch", "spherise", "ripple", "wave", "polar", "displace"] },
+  { label: "Render", icon: "cloud-sun", items: ["clouds", "fractalNoise", "vignette", "lensFlare"] },
 ];

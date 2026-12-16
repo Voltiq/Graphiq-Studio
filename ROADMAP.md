@@ -131,6 +131,43 @@ screen and nothing else happening, the marching ants cost under 1 % of one core.
 - [x] Auto level (`Ctrl+Shift+L`), auto contrast (`Ctrl+Alt+Shift+L`), auto colour (`Ctrl+Alt+Shift+B`)
 - [x] Histogram panel (RGB, luminance, per channel), live under the pointer
 
+**Measured for v0.3.5** (8000 × 6000, test build, real input): the histogram panel shows the pasted picture's
+counts 0.6 s after the paste; a recount after a change is one 0.2–0.3 s task once the picture has stayed the
+same for a quarter of a second, never during a drag; dragging an adjustment slider with the panel open keeps
+frames at 7 ms (p95 7–9 ms), the same as with it folded.
+
+**Measured for v0.3.4** (8000 × 6000, test build, real input): auto level 0.25 s, auto contrast 0.31 s, auto colour
+0.17 s from the key to the result on screen; dragging a Shadows / highlights slider keeps frames at 7 ms; OK
+for it or a gradient map 0.15 s.
+
+**Measured for v0.3.3** (8000 × 6000, test build, real input): dragging a Selective colour or Hue / Saturation
+slider keeps frames at 7 ms (95th percentile; before the heavier programs were charged more of the frame
+budget, 30 ms); OK 0.21–0.27 s.
+
+**Measured for v0.3.2** (8000 × 6000, test build, real input): Levels opens with its histogram in 0.11 s,
+Curves in 0.08 s; dragging a handle or a curve point keeps frames at 7 ms; OK about 0.25 s.
+
+**Measured for v0.3.1** (test build, real input): a zoom, wheel or pan after the canvas has been idle
+draws in the next frame; closing the window ends the process within a second.
+
+**Measured for v0.3.0** (8000 × 6000, test build, real input, fitted on screen): dragging a Hue / Saturation
+slider keeps frames at the display's rate (median 7 ms, 95th percentile 8 ms) while the whole picture
+follows; OK 0.24 s, invert 0.23 s, undo and redo under 50 ms.
+
+## v0.4 — Filters and effects ✓
+- [x] Blur: Gaussian, box, motion, radial (spin and zoom), surface (edge-preserving), lens blur with bokeh,
+      tilt-shift; Sharpen: unsharp mask, smart sharpen, high pass
+- [x] Noise: add noise (uniform, Gaussian, monochrome), reduce noise, median, dust and scratches
+- [x] Stylise: emboss, find edges, outline, oil paint, pixelate, crystallise, halftone, glow
+- [x] Distort: twirl, pinch / bulge, ripple, wave, polar coordinates, spherise, displace
+- [x] Render: clouds, fractal noise, vignette, lens flare
+- [x] Repeat last effect (`Ctrl+F`); every filter previews live on the canvas and in its dialog
+- [x] Shadows / highlights with a radius, so local contrast stays
+
+**Measured for v0.4.5** (8000 × 6000, test build, real input, the PC as busy as for v0.4.2): clouds,
+fractal noise, vignette and lens flare apply in 0.27–0.44 s; dragging a slider keeps an 8 ms median frame,
+p95 36–45 ms. Clouds and lens flare fill an empty layer, every tile of it.
+
 **Measured for v0.4.4** (8000 × 6000, test build, real input, the PC as busy as for v0.4.2): every
 Distort effect applies in 0.25–0.35 s. Dragging a slider keeps a 7–8 ms median frame, p95 37–54 ms. Drawing
 each frame off screen and copying it over (the flicker fix in 0.4.2) measured the same as drawing straight
@@ -159,39 +196,6 @@ OK takes 0.37–0.71 s. Motion blur matches an exact line to within a level; it 
 mask or shadows / highlights slider keeps a 7 ms median frame (p95 16–23 ms) and the preview fills 0.14–0.33 s
 after letting go; OK takes 0.24–0.39 s and Repeat (`Ctrl+F`) 0.3 s. Blurs up to a radius of 12 px run at full
 size; wider ones at a reduced size, which matches an exact Gaussian to within one level.
-
-**Measured for v0.3.5** (8000 × 6000, test build, real input): the histogram panel shows the pasted picture's
-counts 0.6 s after the paste; a recount after a change is one 0.2–0.3 s task once the picture has stayed the
-same for a quarter of a second, never during a drag; dragging an adjustment slider with the panel open keeps
-frames at 7 ms (p95 7–9 ms), the same as with it folded.
-
-**Measured for v0.3.4** (8000 × 6000, test build, real input): auto level 0.25 s, auto contrast 0.31 s, auto colour
-0.17 s from the key to the result on screen; dragging a Shadows / highlights slider keeps frames at 7 ms; OK
-for it or a gradient map 0.15 s.
-
-**Measured for v0.3.3** (8000 × 6000, test build, real input): dragging a Selective colour or Hue / Saturation
-slider keeps frames at 7 ms (95th percentile; before the heavier programs were charged more of the frame
-budget, 30 ms); OK 0.21–0.27 s.
-
-**Measured for v0.3.2** (8000 × 6000, test build, real input): Levels opens with its histogram in 0.11 s,
-Curves in 0.08 s; dragging a handle or a curve point keeps frames at 7 ms; OK about 0.25 s.
-
-**Measured for v0.3.1** (test build, real input): a zoom, wheel or pan after the canvas has been idle
-draws in the next frame; closing the window ends the process within a second.
-
-**Measured for v0.3.0** (8000 × 6000, test build, real input, fitted on screen): dragging a Hue / Saturation
-slider keeps frames at the display's rate (median 7 ms, 95th percentile 8 ms) while the whole picture
-follows; OK 0.24 s, invert 0.23 s, undo and redo under 50 ms.
-
-## v0.4 — Filters and effects
-- [x] Blur: Gaussian, box, motion, radial (spin and zoom), surface (edge-preserving), lens blur with bokeh,
-      tilt-shift; Sharpen: unsharp mask, smart sharpen, high pass
-- [x] Noise: add noise (uniform, Gaussian, monochrome), reduce noise, median, dust and scratches
-- [x] Stylise: emboss, find edges, outline, oil paint, pixelate, crystallise, halftone, glow
-- [x] Distort: twirl, pinch / bulge, ripple, wave, polar coordinates, spherise, displace
-- [ ] Render: clouds, fractal noise, vignette, lens flare
-- [x] Repeat last effect (`Ctrl+F`); every filter previews live on the canvas and in its dialog
-- [x] Shadows / highlights with a radius, so local contrast stays
 
 ## v0.5 — Paint and retouch tools
 - [ ] Paint bucket (`F`): tolerance, contiguous / global (`Shift`), sample layer or image (`Ctrl`)

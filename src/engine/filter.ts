@@ -93,7 +93,11 @@ export type FilterId =
   | "ripple"
   | "wave"
   | "polar"
-  | "displace";
+  | "displace"
+  | "clouds"
+  | "fractalNoise"
+  | "vignette"
+  | "lensFlare";
 
 export interface FilterDef {
   id: FilterId;
