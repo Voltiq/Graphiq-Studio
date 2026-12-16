@@ -203,7 +203,7 @@ size; wider ones at a reduced size, which matches an exact Gaussian to within on
 - [x] Clone stamp (`L`, `Ctrl+click` source, aligned), Healing brush, Spot healing (content-aware patch
       from the surroundings), Patch, Red-eye
 - [x] Recolor (`R`), Dodge / Burn / Sponge, Smudge, Blur / Sharpen brush
-- [ ] Brush engine: tip shapes (round, square, textured, image tips), angle and roundness, scatter, jitter
+- [x] Brush engine: tip shapes (round, square, textured, image tips), angle and roundness, scatter, jitter
       (size, angle, colour), spacing, dual brush, wet edges, brush presets panel; Windows Ink and Wintab pressure,
       tilt
 - [ ] Text (`T`): fonts on this PC, size, weight, tracking, leading, alignment, colour; editable text layers;
@@ -211,6 +211,10 @@ size; wider ones at a reduced size, which matches an exact Gaussian to within on
 - [ ] Shapes (`O` twice, `A` cycles shape): rectangle, rounded rectangle, ellipse, polygon, star, arrow, line
       (`O`) with caps; fill and stroke; editable shape layers
 - [ ] Pen tool: Bézier paths, convert to selection, stroke and fill paths, Paths panel
+
+**Measured for v0.5.4** (this PC has Wacom's Wintab driver but no tablet plugged in): choosing Wintab
+answers in 0.1 s that no tablet answered, and the mouse paints as before; Windows Ink pressure and tilt
+are unchanged. Wintab packets with a real tablet are untested here.
 
 **Measured for v0.5.3** (8000 × 6000, test build, real input): painting with every kind of tip keeps a
 7 ms median frame, p95 7–9 ms: a 300 px soft round, chalk (an image tip with grain), spatter and leaves

@@ -2677,3 +2677,31 @@ button {
   font-size: 0.75rem;
   outline: none;
 }
+
+/* ----- Settings: the pen ----- */
+
+.pressure-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-100);
+  color: var(--text-3);
+  font-size: 0.75rem;
+}
+.pressure-slider {
+  width: 9rem;
+}
+.pressure-curve {
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+}
+.pressure-curve rect {
+  fill: var(--surface-sunken);
+  stroke: var(--line);
+}
+.pressure-curve polyline {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}

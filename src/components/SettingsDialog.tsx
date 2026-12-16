@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { applyPenInput, curve, wintab, type PenInput } from "../state/pen";
 import { Monitor, Moon, Sun } from "lucide-react";
 import { t } from "../lib/i18n";
 import { cx } from "../lib/utils";
@@ -6,7 +7,7 @@ import { app, bump, useApp, type ThemeChoice } from "../state/app";
 import { closeDialog } from "../state/dialogs";
 import { Modal } from "./Modal";
 import { Button } from "./ui/Button";
-import { Segmented } from "./ui/Controls";
+import { Segmented, Slider } from "./ui/Controls";
 import { UpdatesSection } from "./UpdatesSection";
 
 export function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -35,6 +36,21 @@ export const ACCENTS = ["#6457f0", "#2563eb", "#0e7c64", "#c2336a", "#d9733f", "
 /** Applies the accent colour to the whole interface. */
 export function applyAccent(hex: string) {
   document.documentElement.style.setProperty("--accent", hex);
+}
+
+/** The pressure curve, drawn small: pressure across, what it counts for up. */
+function PressureCurve({ soft }: { soft: number }) {
+  const pts: string[] = [];
+  for (let i = 0; i <= 24; i++) {
+    const x = i / 24;
+    pts.push(`${(x * 30 + 1).toFixed(2)},${(31 - curve(x, soft) * 30).toFixed(2)}`);
+  }
+  return (
+    <svg className="pressure-curve" viewBox="0 0 32 32" aria-hidden="true">
+      <rect x="1" y="1" width="30" height="30" rx="3" />
+      <polyline points={pts.join(" ")} />
+    </svg>
+  );
 }
 
 export function SettingsDialog({ section = "general" }: { section?: "general" | "updates" }) {
@@ -84,6 +100,51 @@ export function SettingsDialog({ section = "general" }: { section?: "general" | 
                     onClick={() => set({ accent: c })}
                   />
                 ))}
+              </div>
+            </Row>
+          </Section>
+          <Section title={t("Pen")}>
+            <Row
+              label={t("Pen input")}
+              hint={
+                a.prefs.penInput === "wintab"
+                  ? wintab.starting
+                    ? t("Starting Wintab…")
+                    : wintab.on
+                      ? t("Wintab is on{0}.", wintab.detail ? `: ${wintab.detail}` : "")
+                      : t("Wintab isn't running: {0}", wintab.detail || t("no tablet answered."))
+                  : t("Windows Ink suits most pens. Choose Wintab if your tablet's pressure doesn't work.")
+              }
+            >
+              <Segmented<PenInput>
+                label={t("Pen input")}
+                value={a.prefs.penInput}
+                onChange={(penInput) => {
+                  set({ penInput });
+                  void applyPenInput();
+                }}
+                options={[
+                  { value: "ink", label: t("Windows Ink") },
+                  { value: "wintab", label: t("Wintab") },
+                ]}
+              />
+            </Row>
+            <Row label={t("Pressure")} hint={t("Soft makes light touches count for more; firm, for less.")}>
+              <div className="pressure-row">
+                <span>{t("Firm")}</span>
+                <Slider
+                  className="pressure-slider"
+                  label={t("Pressure curve")}
+                  value={Math.round(a.prefs.pressureCurve * 100)}
+                  min={-100}
+                  max={100}
+                  bipolar
+                  defaultValue={0}
+                  format={(v) => (v === 0 ? t("Straight") : v > 0 ? t("Softer {0}%", v) : t("Firmer {0}%", -v))}
+                  onChange={(v) => set({ pressureCurve: v / 100 })}
+                />
+                <span>{t("Soft")}</span>
+                <PressureCurve soft={a.prefs.pressureCurve} />
               </div>
             </Row>
           </Section>

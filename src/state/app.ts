@@ -108,12 +108,16 @@ export interface Prefs {
   checkUpdates: boolean;
   /** Most tiles kept on the GPU before history moves to memory. */
   gpuTileBudget: number;
+  /** Where pen pressure comes from: Windows Ink (with the pointer) or Wintab. */
+  penInput: "ink" | "wintab";
+  /** −1 (a firm pen: light touches count for less) to 1 (a soft one); 0 is straight. */
+  pressureCurve: number;
 }
 
 const PREFS_KEY = "graphiq-studio.prefs";
 const TOOLS_KEY = "graphiq-studio.tools";
 
-export const DEFAULT_PREFS: Prefs = { theme: "dark", accent: "#6457f0", checkUpdates: true, gpuTileBudget: 3000 };
+export const DEFAULT_PREFS: Prefs = { theme: "dark", accent: "#6457f0", checkUpdates: true, gpuTileBudget: 3000, penInput: "ink", pressureCurve: 0 };
 
 const DEFAULT_BRUSH: BrushSettings = { size: 24, hardness: 0.8, opacity: 1, flow: 1, spacing: 0.12, smoothing: 0.2, pressureSize: true, pressureFlow: false, shape: PLAIN_SHAPE };
 
@@ -213,7 +217,7 @@ export const app = {
   sharpenBrush: { ...DEFAULT_RETOUCH, ...savedTools.sharpenBrush } as RetouchSettings,
   /** Quick mask: the selection shows as a red tint and painting edits it. */
   quickMask: false,
-  prefs: load(PREFS_KEY, DEFAULT_PREFS),
+  prefs: { ...DEFAULT_PREFS, ...load(PREFS_KEY, DEFAULT_PREFS) },
 };
 
 let rev = 0;

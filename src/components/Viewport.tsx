@@ -17,6 +17,7 @@ import type { SelectMode } from "../engine/selection";
 import { bucketFill, GradientDrag } from "../state/fill";
 import { insideSelection, PatchDrag, RetouchStroke, setSource, sourceMark } from "../state/retouch";
 import { SmudgeStroke } from "../state/smudge";
+import { penPressure, penTilt } from "../state/pen";
 import { invalidate, onViewChange, setView, stepAnimation, takeInvalidation, targetView, viewport, zoomStep } from "../state/viewport";
 
 const CHECKER = {
@@ -554,14 +555,8 @@ export function Viewport({ doc }: { doc: Doc }) {
     session.add(ix, iy, pressureOf(e.nativeEvent), tiltOf(e.nativeEvent));
   }
 
-  function pressureOf(e: PointerEvent) {
-    return e.pointerType === "mouse" || e.pressure === 0 ? 1 : e.pressure;
-  }
-
-  /** The pen's lean in degrees (across, down); null for a mouse or a pen that doesn't say. */
-  function tiltOf(e: PointerEvent): [number, number] | null {
-    return e.pointerType === "pen" && (e.tiltX || e.tiltY) ? [e.tiltX, e.tiltY] : null;
-  }
+  const pressureOf = penPressure;
+  const tiltOf = penTilt;
 
   function pick(d: Doc, ix: number, iy: number) {
     const g = drag.current;

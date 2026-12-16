@@ -14,6 +14,7 @@ import { ColorPicker } from "./components/ColorPicker";
 import { CommandPalette } from "./components/CommandPalette";
 import { ExportDialog, LayerPropertiesDialog, NewImageDialog, QuestionDialog, ShortcutsDialog } from "./components/Dialogs";
 import { BrushPanel } from "./components/BrushPanel";
+import { applyPenInput, penFocus } from "./state/pen";
 import { HistogramPanel } from "./components/HistogramPanel";
 import { HistoryPanel } from "./components/HistoryPanel";
 import { LayersPanel } from "./components/LayersPanel";
@@ -365,6 +366,12 @@ export default function App() {
   const openPalette = useRef(() => setPalette(true)).current;
   const dropping = useFileDrop();
   const [offered, dismissUpdate] = useUpdateCheck();
+  // Wintab, when the pen setting asks for it; its packets come here again whenever the app is in front.
+  useEffect(() => {
+    void applyPenInput();
+    window.addEventListener("focus", penFocus);
+    return () => window.removeEventListener("focus", penFocus);
+  }, []);
   useGlobalKeys(openPalette);
   useStartupFiles();
   useCloseGuard();

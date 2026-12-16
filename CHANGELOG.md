@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.4 — 2026-12-16
+
+The pen: Wintab, a pressure curve and tilt.
+
+### Added
+- **Wintab** (Settings → Pen → Pen input): pressure and tilt for tablets whose drivers don't give
+  Windows Ink, or have it turned off. Windows Ink stays the default; the setting says whether Wintab
+  found a tablet, and which.
+- **Pressure curve** (Settings → Pen): from firm (light touches count for less) to soft (they count for
+  more), with a small drawing of the curve.
+- Pen tilt reaches the brush from either Windows Ink or Wintab: a tip whose angle follows the pen
+  (Brush settings → Angle follows → Pen tilt) turns the way the pen leans.
+
 ## 0.5.3 — 2026-12-16
 
 A brush engine: tips, dynamics, texture and presets.
