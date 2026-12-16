@@ -2705,3 +2705,15 @@ button {
   stroke-width: 1.6;
   stroke-linecap: round;
 }
+
+/* New image: room for the five background choices, side by side and evenly. */
+.modal.new-image-dialog {
+  max-width: 460px;
+}
+.new-image-dialog .segmented {
+  align-self: stretch;
+}
+.new-image-dialog .segment {
+  flex: 1;
+  justify-content: center;
+}

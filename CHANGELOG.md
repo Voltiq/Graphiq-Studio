@@ -13,6 +13,11 @@ The pen: Wintab, a pressure curve and tilt.
 - Pen tilt reaches the brush from either Windows Ink or Wintab: a tip whose angle follows the pen
   (Brush settings → Angle follows → Pen tilt) turns the way the pen leans.
 
+### Fixed
+- The area around the picture no longer turns black for a moment after making a new image, or while
+  every layer is hidden (and a hidden layer no longer leaves its old picture on screen).
+- The New image dialog no longer scrolls sideways: the background choices fit side by side.
+
 ## 0.5.3 — 2026-12-16
 
 A brush engine: tips, dynamics, texture and presets.

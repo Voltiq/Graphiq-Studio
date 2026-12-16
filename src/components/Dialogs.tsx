@@ -73,6 +73,7 @@ export function NewImageDialog() {
     <Modal
       title={t("New image")}
       size="small"
+      className="new-image-dialog"
       onClose={closeDialog}
       onSubmit={create}
       footer={

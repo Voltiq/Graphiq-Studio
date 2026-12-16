@@ -214,7 +214,8 @@ size; wider ones at a reduced size, which matches an exact Gaussian to within on
 
 **Measured for v0.5.4** (this PC has Wacom's Wintab driver but no tablet plugged in): choosing Wintab
 answers in 0.1 s that no tablet answered, and the mouse paints as before; Windows Ink pressure and tilt
-are unchanged. Wintab packets with a real tablet are untested here.
+are unchanged. Wintab packets with a real tablet are untested here. Without the low-latency canvas (which turned the
+pasteboard black in WebView2), brush strokes still take 7 ms a frame (median; p95 8) at 8000 × 6000.
 
 **Measured for v0.5.3** (8000 × 6000, test build, real input): painting with every kind of tip keeps a
 7 ms median frame, p95 7–9 ms: a 300 px soft round, chalk (an image tip with grain), spatter and leaves

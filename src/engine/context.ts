@@ -84,9 +84,9 @@ export function getGpu(): Gpu {
     stencil: false,
     preserveDrawingBuffer: false,
     powerPreference: "high-performance",
-    // Low latency: the screen may show the canvas while it's drawn, so a frame is drawn off screen and
-    // copied over in one go (bindFrame, presentFrame).
-    desynchronized: true,
+    // Not desynchronized (low latency): in WebView2 that canvas is sometimes shown on a path that ignores
+    // its transparency, so the pasteboard around the picture went black (just after a new image, or with
+    // the picture empty) and showed an old frame.
   });
   if (!gl) throw new Error("This PC's graphics don't support WebGL 2, which Graphiq Studio needs.");
   const quad = createQuad(gl);
