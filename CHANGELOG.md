@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.4 — 2026-12-16
+
+Distort effects, under Effects → Distort. Twirl, pinch / bulge, spherise and ripple take their centre
+from a click on the canvas. Each one can repeat the edge, leave transparency or wrap round where it reads
+past the canvas.
+
+### Added
+- **Twirl**: turns the picture round a point, most at the centre.
+- **Pinch / bulge**: squeezes the middle of a circle inwards, or swells it out.
+- **Spherise**: as if the picture were wrapped round a ball, or the other way out.
+- **Ripple**: rings spreading from a point, as on water.
+- **Wave**: sine, triangle or square waves in any direction.
+- **Polar coordinates**: rolls the picture into a circle, or unrolls a circle into a strip.
+- **Displace**: moves pixels by smooth noise, or by the picture's own light and dark, like looking
+  through rippled glass.
+
 ## 0.4.3 — 2026-12-16
 
 Stylise effects, under Effects → Stylise.

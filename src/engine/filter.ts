@@ -86,7 +86,14 @@ export type FilterId =
   | "pixelate"
   | "crystallise"
   | "halftone"
-  | "glow";
+  | "glow"
+  | "twirl"
+  | "pinch"
+  | "spherise"
+  | "ripple"
+  | "wave"
+  | "polar"
+  | "displace";
 
 export interface FilterDef {
   id: FilterId;

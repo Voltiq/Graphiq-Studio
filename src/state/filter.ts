@@ -73,4 +73,5 @@ export const EFFECTS_MENU: { label: string; icon: string; items: FilterId[] }[] 
   { label: "Sharpen", icon: "focus", items: ["unsharpMask", "smartSharpen", "highPass"] },
   { label: "Noise", icon: "chart-scatter", items: ["addNoise", "reduceNoise", "median", "dustScratches"] },
   { label: "Stylise", icon: "palette", items: ["emboss", "findEdges", "outline", "oilPaint", "pixelate", "crystallise", "halftone", "glow"] },
+  { label: "Distort", icon: "shapes", items: ["twirl", "pinch", "spherise", "ripple", "wave", "polar", "displace"] },
 ];

@@ -131,6 +131,11 @@ screen and nothing else happening, the marching ants cost under 1 % of one core.
 - [x] Auto level (`Ctrl+Shift+L`), auto contrast (`Ctrl+Alt+Shift+L`), auto colour (`Ctrl+Alt+Shift+B`)
 - [x] Histogram panel (RGB, luminance, per channel), live under the pointer
 
+**Measured for v0.4.4** (8000 × 6000, test build, real input, the PC as busy as for v0.4.2): every
+Distort effect applies in 0.25–0.35 s. Dragging a slider keeps a 7–8 ms median frame, p95 37–54 ms. Drawing
+each frame off screen and copying it over (the flicker fix in 0.4.2) measured the same as drawing straight
+onto the canvas in the same run (wave p95 33–35 ms against 39–41, emboss 44 against 34).
+
 **Measured for v0.4.3** (8000 × 6000, test build, real input, the PC as busy as for v0.4.2): every
 Stylise effect applies in 0.26–0.83 s (outline at a 20 px thickness the slowest). Dragging a slider keeps a
 7 ms median frame, p95 30–47 ms. Pixelate averages each cell from the mipmapped picture: reading every
@@ -183,7 +188,7 @@ follows; OK 0.24 s, invert 0.23 s, undo and redo under 50 ms.
       tilt-shift; Sharpen: unsharp mask, smart sharpen, high pass
 - [x] Noise: add noise (uniform, Gaussian, monochrome), reduce noise, median, dust and scratches
 - [x] Stylise: emboss, find edges, outline, oil paint, pixelate, crystallise, halftone, glow
-- [ ] Distort: twirl, pinch / bulge, ripple, wave, polar coordinates, spherise, displace
+- [x] Distort: twirl, pinch / bulge, ripple, wave, polar coordinates, spherise, displace
 - [ ] Render: clouds, fractal noise, vignette, lens flare
 - [x] Repeat last effect (`Ctrl+F`); every filter previews live on the canvas and in its dialog
 - [x] Shadows / highlights with a radius, so local contrast stays

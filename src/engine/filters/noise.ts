@@ -16,6 +16,38 @@ float rnd(ivec2 q, uint k, float seed) {
   return float(pcg(uint(q.x) ^ pcg(uint(q.y) ^ pcg(k + uint(seed) * 7919u)))) / 4294967296.0;
 }`;
 
+/**
+ * Smooth noise (gradient noise, 0–1 round 0.5) and its sum over octaves (fractal noise), repeatable from a
+ * stream `k` and seed: for clouds, fractal noise and displacing. Needs RANDOM.
+ */
+export const FBM = `
+float gnoise(vec2 p, uint k, float seed) {
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  ivec2 q = ivec2(i);
+  float r = 0.0;
+  for (int y = 0; y < 2; y++) for (int x = 0; x < 2; x++) {
+    float a = rnd(q + ivec2(x, y), k, seed) * 6.2831853;
+    vec2 d = f - vec2(x, y);
+    float v = dot(vec2(cos(a), sin(a)), d);
+    r += v * (x == 0 ? 1.0 - u.x : u.x) * (y == 0 ? 1.0 - u.y : u.y);
+  }
+  return 0.5 + r * 0.9;
+}
+// Octaves of noise, each twice as fine and \`rough\` times as strong as the one before.
+float fbm(vec2 p, uint k, float seed, float octaves, float rough) {
+  float sum = 0.0, amp = 1.0, norm = 0.0;
+  for (int o = 0; o < 10; o++) {
+    if (float(o) >= octaves) break;
+    sum += amp * gnoise(p, k + uint(o) * 7919u, seed);
+    norm += amp;
+    amp *= rough;
+    p = p * 2.0 + vec2(13.7, 7.3);
+  }
+  return sum / norm;
+}`;
+
 /** Radii up to this read every pixel of the disc. */
 const K = 5;
 /** Wider discs read an even grid of this many samples either side of the centre. */
