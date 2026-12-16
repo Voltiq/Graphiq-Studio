@@ -1,5 +1,7 @@
 import { RefineDialog } from "./components/RefineDialog";
 import { ColorRangeDialog } from "./components/ColorRangeDialog";
+import { CurvesDialog } from "./components/CurvesDialog";
+import { LevelsDialog } from "./components/LevelsDialog";
 import { AdjustDialog } from "./components/AdjustDialog";
 import { ADJUST } from "./engine/adjust";
 import { useEffect, useRef, useState } from "react";
@@ -327,7 +329,13 @@ function DialogHost() {
         body = doc?.selection ? <RefineDialog doc={doc} op={dialog.op} /> : null;
         break;
       case "adjust":
-        body = doc?.active ? <AdjustDialog key={dialog.id} doc={doc} def={ADJUST[dialog.id]} /> : null;
+        body = !doc?.active ? null : ADJUST[dialog.id].dialog === "levels" ? (
+          <LevelsDialog doc={doc} />
+        ) : ADJUST[dialog.id].dialog === "curves" ? (
+          <CurvesDialog doc={doc} />
+        ) : (
+          <AdjustDialog key={dialog.id} doc={doc} def={ADJUST[dialog.id]} />
+        );
         break;
     }
   }

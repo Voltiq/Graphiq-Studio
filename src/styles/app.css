@@ -1940,3 +1940,199 @@ button {
   flex-direction: column;
   gap: var(--space-200);
 }
+
+/* Levels and Curves */
+.tone-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-100);
+  margin-bottom: var(--space-200);
+}
+.tone-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-050);
+}
+.tone-picker {
+  position: relative;
+}
+.tone-picker-dot {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--text-3);
+}
+.tone-picker.is-black .tone-picker-dot {
+  background: #000;
+}
+.tone-picker.is-grey .tone-picker-dot {
+  background: #808080;
+}
+.tone-picker.is-white .tone-picker-dot {
+  background: #fff;
+}
+.tone-plot {
+  overflow: hidden;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  box-shadow: var(--inset-lo);
+}
+.histogram {
+  display: block;
+  width: 100%;
+  height: 96px;
+}
+.histogram path,
+.curve-hist {
+  fill: var(--text-3);
+  opacity: 0.55;
+}
+.curve-hist {
+  opacity: 0.28;
+}
+.histogram.is-r path,
+.curve-graph.is-r .curve-hist {
+  fill: #f0605f;
+}
+.histogram.is-g path,
+.curve-graph.is-g .curve-hist {
+  fill: #3bbf6e;
+}
+.histogram.is-b path,
+.curve-graph.is-b .curve-hist {
+  fill: #4f8ff7;
+}
+.tone-handles {
+  position: relative;
+  height: 12px;
+  margin: 0 6px;
+  touch-action: none;
+  cursor: pointer;
+}
+.tone-handle {
+  position: absolute;
+  top: 0;
+  width: 12px;
+  height: 10px;
+  transform: translateX(-50%);
+  outline: none;
+}
+.tone-handle svg {
+  display: block;
+  width: 12px;
+  height: 10px;
+  overflow: visible;
+}
+.tone-handle path {
+  stroke: var(--text-2);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.tone-handle.is-black path {
+  fill: #000;
+}
+.tone-handle.is-grey path {
+  fill: #808080;
+}
+.tone-handle.is-white path {
+  fill: #fff;
+}
+.tone-handle:focus-visible path {
+  stroke: var(--accent-text);
+  stroke-width: 2;
+}
+.tone-ramp {
+  height: 10px;
+  margin: 0 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #000, #fff);
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+.tone-ramp.is-r {
+  background: linear-gradient(90deg, #000, #f00);
+}
+.tone-ramp.is-g {
+  background: linear-gradient(90deg, #000, #0f0);
+}
+.tone-ramp.is-b {
+  background: linear-gradient(90deg, #000, #00f);
+}
+.tone-fields {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-100);
+}
+.tone-hint {
+  margin: 0;
+  white-space: normal;
+}
+.curve-graph {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  margin-bottom: var(--space-150);
+  overflow: visible;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  box-shadow: var(--inset-lo);
+  outline: none;
+  touch-action: none;
+  cursor: crosshair;
+}
+.curve-graph:focus-visible {
+  box-shadow: var(--inset-lo), var(--focus-ring);
+}
+.curve-grid line,
+.curve-base {
+  stroke: var(--line-2);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.curve-base {
+  stroke-dasharray: 3 3;
+}
+.curve-line {
+  fill: none;
+  stroke: var(--text-1);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.curve-line.is-r {
+  stroke: #f0605f;
+}
+.curve-line.is-g {
+  stroke: #3bbf6e;
+}
+.curve-line.is-b {
+  stroke: #4f8ff7;
+}
+.curve-line.is-faint {
+  opacity: 0.45;
+  stroke-width: 1.25;
+}
+.curve-point {
+  fill: var(--surface-1);
+  stroke: var(--text-1);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.curve-point.is-selected {
+  fill: var(--text-1);
+}
+.curve-fields {
+  justify-content: flex-start;
+  gap: var(--space-300);
+  margin-bottom: var(--space-100);
+}
+.tone-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-100);
+  margin-bottom: var(--space-100);
+}

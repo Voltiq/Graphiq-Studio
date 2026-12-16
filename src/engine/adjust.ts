@@ -16,6 +16,7 @@ import type { AdjustView, Doc, Layer } from "./document";
 import { bindTarget, createProgram, createTexture, type Program } from "./gl";
 import { FULL } from "./selection";
 import { Tile } from "./tile";
+import { isIdentityLut, type Lut } from "./tone";
 
 export interface ParamSpec {
   key: string;
@@ -42,7 +43,9 @@ export type AdjustId =
   | "sepia"
   | "posterize"
   | "threshold"
-  | "whiteBalance";
+  | "whiteBalance"
+  | "levels"
+  | "curves";
 
 export interface AdjustDef {
   id: AdjustId;
@@ -55,6 +58,10 @@ export interface AdjustDef {
   params: ParamSpec[];
   /** Also changes fully transparent pixels, so empty tiles need it too. */
   touchesEmpty?: boolean;
+  /** Maps each channel through a lookup table (`lut()` in GLSL) given with the values. */
+  lut?: boolean;
+  /** Its own dialog instead of the sliders. */
+  dialog?: "levels" | "curves";
 }
 
 export type Params = Record<string, number>;
@@ -67,6 +74,26 @@ function def(d: Omit<AdjustDef, "glsl"> & { body: string }): AdjustDef {
 }
 
 export const ADJUSTMENTS: AdjustDef[] = [
+  def({
+    id: "levels",
+    name: "Levels",
+    icon: "chart-column",
+    keys: ["Ctrl+L"],
+    params: [],
+    lut: true,
+    dialog: "levels",
+    body: `vec4 adjust(vec4 c) { return vec4(lut(c.rgb), c.a); }`,
+  }),
+  def({
+    id: "curves",
+    name: "Curves",
+    icon: "spline",
+    keys: ["Ctrl+Shift+M"],
+    params: [],
+    lut: true,
+    dialog: "curves",
+    body: `vec4 adjust(vec4 c) { return vec4(lut(c.rgb), c.a); }`,
+  }),
   def({
     id: "brightnessContrast",
     name: "Brightness / Contrast",
@@ -253,8 +280,9 @@ export function defaults(d: AdjustDef): Params {
   return Object.fromEntries(d.params.map((p) => [p.key, p.default]));
 }
 
-/** Whether `p` changes nothing (an adjustment at its defaults that are a no-op). */
-export function isIdentity(d: AdjustDef, p: Params): boolean {
+/** Whether `p` (and `lut`) change nothing (an adjustment at its defaults that are a no-op). */
+export function isIdentity(d: AdjustDef, p: Params, lut?: Lut | null): boolean {
+  if (d.lut) return !lut || isIdentityLut(lut);
   if (!d.params.length) return false;
   const neutral: Partial<Record<AdjustId, Params>> = {
     brightnessContrast: { brightness: 0, contrast: 0 },
@@ -268,6 +296,14 @@ export function isIdentity(d: AdjustDef, p: Params): boolean {
 }
 
 const HELPERS = `
+uniform sampler2D u_lut;
+// The lookup table, between its entries for values that fall between (semi-transparent pixels).
+float lut1(float v, int ch) {
+  float x = clamp(v, 0.0, 1.0) * 255.0;
+  int i = min(int(x), 254);
+  return mix(texelFetch(u_lut, ivec2(i, 0), 0)[ch], texelFetch(u_lut, ivec2(i + 1, 0), 0)[ch], x - float(i));
+}
+vec3 lut(vec3 c) { return vec3(lut1(c.r, 0), lut1(c.g, 1), lut1(c.b, 2)); }
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 vec3 toLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
 vec3 toSrgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
@@ -337,8 +373,27 @@ function affects(doc: Doc, layer: Layer, d: AdjustDef, idx: number): boolean {
   return !doc.selection || !!doc.selection.tiles[idx];
 }
 
+let lutTex: WebGLTexture | null = null;
+let lutLoaded: Lut | null = null;
+
+function bindLut(lut: Lut) {
+  const { gl } = getGpu();
+  if (!lutTex) {
+    lutTex = createTexture(gl, 256, 1);
+    gl.bindTexture(gl.TEXTURE_2D, lutTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  }
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, lutTex);
+  if (lut !== lutLoaded) {
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 1, gl.RGBA, gl.UNSIGNED_BYTE, lut);
+    lutLoaded = lut;
+  }
+  gl.activeTexture(gl.TEXTURE0);
+}
+
 /** Renders tile `idx` of `layer` adjusted into `target`. */
-function renderTile(doc: Doc, layer: Layer, d: AdjustDef, params: Params, idx: number, target: WebGLTexture) {
+function renderTile(doc: Doc, layer: Layer, d: AdjustDef, params: Params, idx: number, target: WebGLTexture, lut?: Lut | null) {
   const g = getGpu();
   const { gl } = g;
   const prog = program(d);
@@ -361,19 +416,27 @@ function renderTile(doc: Doc, layer: Layer, d: AdjustDef, params: Params, idx: n
   gl.uniform2f(u.u_origin, r.x, r.y);
   gl.uniform2f(u.u_canvas, doc.width, doc.height);
   for (const p of d.params) if (u[`u_${p.key}`]) gl.uniform1f(u[`u_${p.key}`], params[p.key] ?? p.default);
+  if (d.lut && lut) {
+    bindLut(lut);
+    gl.uniform1i(u.u_lut, 2);
+  }
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  if (d.lut) {
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
   gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_2D, null);
   gl.activeTexture(gl.TEXTURE0);
 }
 
 /** The layer's tiles adjusted (inside the selection), for a history step. */
-export function adjustTiles(doc: Doc, layer: Layer, d: AdjustDef, params: Params): Map<number, Tile | null> {
+export function adjustTiles(doc: Doc, layer: Layer, d: AdjustDef, params: Params, lut?: Lut | null): Map<number, Tile | null> {
   const out = new Map<number, Tile | null>();
   for (let idx = 0; idx < doc.tileCount; idx++) {
     if (!affects(doc, layer, d, idx)) continue;
     const tex = takeTileTexture();
-    renderTile(doc, layer, d, params, idx, tex);
+    renderTile(doc, layer, d, params, idx, tex, lut);
     out.set(idx, new Tile(tex));
   }
   return out;
@@ -386,6 +449,7 @@ export class AdjustPreview implements AdjustView {
   readonly layerId: number;
   readonly touchesEmpty: boolean;
   private params: Params;
+  private lut: Lut | null;
   private on = true;
 
   constructor(
@@ -393,17 +457,20 @@ export class AdjustPreview implements AdjustView {
     layer: Layer,
     private d: AdjustDef,
     params: Params,
+    lut: Lut | null = null,
   ) {
     this.layerId = layer.id;
     this.touchesEmpty = !!d.touchesEmpty;
     this.params = { ...params };
+    this.lut = lut;
     doc.adjusting = this;
     this.redraw();
   }
 
   /** New values, or the original shown (`on` false) for comparing. */
-  set(params: Params, on = true) {
+  set(params: Params, on = true, lut: Lut | null = this.lut) {
     this.params = { ...params };
+    this.lut = lut;
     this.on = on;
     this.redraw();
   }
@@ -411,14 +478,14 @@ export class AdjustPreview implements AdjustView {
   /** Tile `idx` adjusted, in a texture that's good until the next call; undefined where nothing changes. */
   render(idx: number): WebGLTexture | undefined {
     const layer = this.doc.layer(this.layerId);
-    if (!this.on || !layer || !affects(this.doc, layer, this.d, idx) || isIdentity(this.d, this.params)) return undefined;
+    if (!this.on || !layer || !affects(this.doc, layer, this.d, idx) || isIdentity(this.d, this.params, this.lut)) return undefined;
     if (!previewTex) {
       const { gl } = getGpu();
       previewTex = createTexture(gl, T, T);
       gl.bindTexture(gl.TEXTURE_2D, previewTex);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     }
-    renderTile(this.doc, layer, this.d, this.params, idx, previewTex);
+    renderTile(this.doc, layer, this.d, this.params, idx, previewTex, this.lut);
     return previewTex;
   }
 

@@ -190,7 +190,7 @@ function commandList(): Command[] {
     // Adjustments
     ...ADJUSTMENTS.map((d) => ({
       id: `adjust.${d.id}`,
-      label: t(d.name) + (d.params.length ? "…" : ""),
+      label: t(d.name) + (d.params.length || d.dialog ? "…" : ""),
       icon: d.icon,
       keys: d.keys,
       enabled: hasDoc,

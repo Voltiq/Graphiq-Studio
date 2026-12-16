@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.2 — 2026-12-16
+
+Levels and Curves.
+
+### Added
+- **Levels** (`Ctrl+L`): input black, midtones and white over the layer's histogram, and the output range,
+  for RGB and for each channel. Eyedroppers set the black, grey and white points from a pixel of the
+  picture (the grey point makes that pixel neutral); **Auto** stretches each channel to its own range.
+- **Curves** (`Ctrl+Shift+M`): a smooth curve for RGB and for each channel over the histogram. Press the
+  graph to add a point and drag it; drag a point off the graph or press Delete to remove it; arrows nudge it,
+  and Input and Output take exact values. A click on the picture adds a point at that pixel's tone. The RGB
+  view shows the channel curves faintly.
+- Both preview on the canvas, keep to the selection, and start from the values last confirmed.
+
 ## 0.3.1 — 2026-12-16
 
 ### Fixed

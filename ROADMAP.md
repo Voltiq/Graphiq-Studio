@@ -124,11 +124,14 @@ screen and nothing else happening, the marching ants cost under 1 % of one core.
       (exposure, offset, gamma), Vibrance, White balance (temperature / tint), Black & white with channel mix
       (`Ctrl+Shift+G`), Posterize (`Ctrl+Shift+P`), Threshold; at once: Invert (`Ctrl+Shift+I`), Invert alpha
       (`Ctrl+Alt+I`), Sepia (`Ctrl+Shift+E`)
-- [ ] Levels (`Ctrl+L`, per channel, eyedroppers), Curves (`Ctrl+Shift+M`, per channel, points)
+- [x] Levels (`Ctrl+L`, per channel, eyedroppers), Curves (`Ctrl+Shift+M`, per channel, points)
 - [ ] Hue / Saturation per colour range, Colour balance (shadows / midtones / highlights), Channel mixer,
       Photo filter, Selective colour, Shadows / highlights, Gradient map
 - [ ] Auto level (`Ctrl+Shift+L`), auto contrast, auto colour
 - [ ] Histogram panel (RGB, luminance, per channel), live under the pointer
+
+**Measured for v0.3.2** (8000 × 6000, test build, real input): Levels opens with its histogram in 0.11 s,
+Curves in 0.08 s; dragging a handle or a curve point keeps frames at 7 ms; OK about 0.25 s.
 
 **Measured for v0.3.1** (test build, real input): a zoom, wheel or pan after the canvas has been idle
 draws in the next frame; closing the window ends the process within a second.
