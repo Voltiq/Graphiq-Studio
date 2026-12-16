@@ -13,6 +13,7 @@ import { closeAll, closeDoc, imageCommands, layerCommands, openFiles, quickExpor
 import { actualSize, fit, zoomStep } from "./viewport";
 import { selectCommands as sel } from "./select";
 import { clipboardCommands as clip } from "./clipboard";
+import { ADJUSTMENTS, ADJUST_MENU, runAdjustment } from "./adjust";
 import { swapColors } from "../components/ColorPicker";
 
 export interface Command {
@@ -180,6 +181,16 @@ function commandList(): Command[] {
       run: () => openDialog({ kind: "layer-props", docId: doc().id, layerId: doc().active!.id }),
     },
 
+    // Adjustments
+    ...ADJUSTMENTS.map((d) => ({
+      id: `adjust.${d.id}`,
+      label: t(d.name) + (d.params.length ? "…" : ""),
+      icon: d.icon,
+      keys: d.keys,
+      enabled: hasDoc,
+      run: () => runAdjustment(d),
+    })),
+
     // Colours and brush
     { id: "color.swap", label: t("Swap colours"), icon: "arrow-left-right", keys: ["X"], run: swapColors },
     {
@@ -214,6 +225,7 @@ export const MENUS: { id: string; label: string; items: string[] }[] = [
   },
   { id: "view", label: "View", items: ["view.zoomIn", "view.zoomOut", "view.fit", "view.actual", "view.zoomSelection", "-", "view.nextTab", "view.prevTab"] },
   { id: "image", label: "Image", items: ["image.crop", "-", "image.rotateCw", "image.rotateCcw", "image.rotate180", "-", "image.flipH", "image.flipV", "-", "image.flatten"] },
+  { id: "adjustments", label: "Adjustments", items: ADJUST_MENU.map((id) => (id === "-" ? "-" : `adjust.${id}`)) },
   {
     id: "layers",
     label: "Layers",

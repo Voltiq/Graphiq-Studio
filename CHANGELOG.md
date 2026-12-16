@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.0 — 2026-12-16
+
+Adjustments.
+
+### Added
+- An **Adjustments** menu. **Brightness / Contrast** (`Ctrl+Shift+T`), **Hue / Saturation** (`Ctrl+Shift+U`,
+  with colourise), **Exposure** (exposure, offset, gamma, in linear light), **Vibrance**, **White balance**
+  (temperature and tint), **Black and white** (`Ctrl+Shift+G`) with a weight for reds, yellows, greens, cyans,
+  blues and magentas, **Posterize** (`Ctrl+Shift+P`) and **Threshold** open a dialog at the side, and the
+  canvas shows the change as the values move. **Preview** off shows the original, **Reset** goes back to the
+  defaults, OK makes it one history step. Each dialog starts from the values it was last confirmed with.
+- **Invert colours** (`Ctrl+Shift+I`), **Invert alpha** (`Ctrl+Alt+I`) and **Sepia** (`Ctrl+Shift+E`) apply
+  at once.
+- Adjustments change the active layer inside the selection; soft selection edges blend.
+- They run on the GPU: on an 8000 × 6000 image, frames keep up with the display while a slider moves, and
+  OK takes about a quarter of a second.
+
+### Changed
+- In a narrow window the command search gets narrower instead of covering the menus.
+
 ## 0.2.3 — 2026-12-15
 
 The clipboard.

@@ -1,5 +1,7 @@
 import { RefineDialog } from "./components/RefineDialog";
 import { ColorRangeDialog } from "./components/ColorRangeDialog";
+import { AdjustDialog } from "./components/AdjustDialog";
+import { ADJUST } from "./engine/adjust";
 import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { ImageDown } from "lucide-react";
@@ -323,6 +325,9 @@ function DialogHost() {
         break;
       case "refine":
         body = doc?.selection ? <RefineDialog doc={doc} op={dialog.op} /> : null;
+        break;
+      case "adjust":
+        body = doc?.active ? <AdjustDialog key={dialog.id} doc={doc} def={ADJUST[dialog.id]} /> : null;
         break;
     }
   }

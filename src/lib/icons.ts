@@ -3,10 +3,21 @@
 import {
   ArrowDown, ArrowLeftRight, ClipboardCopy, ClipboardPaste, Scissors, Move, SquareDashedMousePointer, CircleDashed, Crop, Lasso, PaintBucket, SquareDashed, SquareX, WandSparkles, ArrowUp, ArrowUpDown, Brush, Copy, Download, Eraser, Eye, FilePlus, FlipHorizontal2, FlipVertical2, FolderOpen, Hand, Image,
   Info, Keyboard, Layers, LayersPlus, LogOut, Maximize, Merge, Pencil, Pipette, Plus, RedoDot, Redo2, RefreshCw, RotateCcw, RotateCw, Save, Scan, Settings,
-  SlidersHorizontal, Trash2, Undo2, X, ZoomIn, ZoomOut, type LucideIcon,
+  SlidersHorizontal, Sun, Palette, Aperture, Droplets, Thermometer, Contrast, Layers2, SquareSplitHorizontal, CircleDot, Blend, Coffee, Trash2, Undo2, X, ZoomIn, ZoomOut, type LucideIcon,
 } from "lucide-react";
 
 const ICONS: Record<string, LucideIcon> = {
+  sun: Sun,
+  palette: Palette,
+  aperture: Aperture,
+  droplets: Droplets,
+  thermometer: Thermometer,
+  contrast: Contrast,
+  "layers-2": Layers2,
+  "square-split-horizontal": SquareSplitHorizontal,
+  "circle-dot": CircleDot,
+  blend: Blend,
+  coffee: Coffee,
   "arrow-down": ArrowDown,
   "arrow-left-right": ArrowLeftRight,
   "arrow-up": ArrowUp,

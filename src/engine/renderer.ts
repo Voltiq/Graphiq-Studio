@@ -63,8 +63,12 @@ function bindSelection(u: Record<string, WebGLUniformLocation>, sel: Selection |
 function contributors(doc: Doc, idx: number): Layer[] {
   const s = doc.stroke;
   const f = doc.floating;
+  const adj = doc.adjusting;
   return doc.layers.filter(
-    (l) => l.visible && l.opacity > 0 && (l.tiles[idx] || (s && s.layerId === l.id && s.tiles.has(idx) && s.mode === 1) || (f && f.layerId === l.id && f.tile(idx))),
+    (l) =>
+      l.visible &&
+      l.opacity > 0 &&
+      (l.tiles[idx] || (s && s.layerId === l.id && s.tiles.has(idx) && s.mode === 1) || (f && f.layerId === l.id && f.tile(idx)) || (adj?.touchesEmpty && adj.layerId === l.id)),
   );
 }
 
@@ -76,6 +80,8 @@ interface Pass {
   stroke?: Stroke;
   /** Moved pixels over this layer's own. */
   floatTex?: WebGLTexture | null;
+  /** Pixels in place of the tile's (an adjustment's preview). */
+  srcTex?: WebGLTexture;
 }
 
 /** Composites `passes` (bottom first) for tile `idx` into `target`, through the scratch pair. */
@@ -104,8 +110,9 @@ function stackInto(doc: Doc, idx: number, passes: Pass[], target: WebGLTexture) 
     gl.bindTexture(gl.TEXTURE_2D, back);
     gl.uniform1i(u.u_hasBackdrop, back ? 1 : 0);
     gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, pass.tile ? pass.tile.tex() : null);
-    gl.uniform1i(u.u_hasSrc, pass.tile ? 1 : 0);
+    const src = pass.srcTex ?? (pass.tile ? pass.tile.tex() : null);
+    gl.bindTexture(gl.TEXTURE_2D, src);
+    gl.uniform1i(u.u_hasSrc, src ? 1 : 0);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, pass.strokeTex ?? null);
     gl.uniform1i(u.u_strokeMode, pass.strokeTex ? pass.stroke!.mode : 0);
@@ -138,13 +145,17 @@ export function compositeTile(doc: Doc, idx: number): number {
   }
   const comp = (doc.comp[idx] ??= takeCompTexture());
   const s = doc.stroke;
+  // The preview renders first: it uses a program of its own.
+  const adj = doc.adjusting;
+  const srcTex = adj && layers.some((l) => l.id === adj.layerId) ? adj.render(idx) : undefined;
   stackInto(
     doc,
     idx,
     layers.map((l) => {
       const strokeTex = s && s.layerId === l.id ? s.tiles.get(idx) : undefined;
       const floatTex = doc.floating && doc.floating.layerId === l.id ? doc.floating.tile(idx) : null;
-      return { tile: l.tiles[idx], opacity: l.opacity, mode: BLEND_INDEX[l.blend], strokeTex, stroke: s ?? undefined, floatTex };
+      const own = adj && adj.layerId === l.id ? srcTex : undefined;
+      return { tile: l.tiles[idx], opacity: l.opacity, mode: BLEND_INDEX[l.blend], strokeTex, stroke: s ?? undefined, floatTex, srcTex: own };
     }),
     comp,
   );
@@ -180,12 +191,20 @@ export function processDirty(doc: Doc, visible: number[] | null, budget = 600, m
   if (doc.dirty.size === 0) return false;
   let spent = 0;
   const until = performance.now() + ms;
-  const order = visible ? [...visible.filter((i) => doc.dirty.has(i)), ...[...doc.dirty].filter((i) => !visible.includes(i))] : [...doc.dirty];
+  let order: number[];
+  if (!visible) order = [...doc.dirty];
+  else if (doc.adjusting) {
+    // A preview marks the same tiles again on every change: oldest first (the set keeps the order
+    // tiles were marked in), so the ones at the bottom aren't left behind while a slider moves.
+    const shown = new Set(visible);
+    const all = [...doc.dirty];
+    order = [...all.filter((i) => shown.has(i)), ...all.filter((i) => !shown.has(i))];
+  } else order = [...visible.filter((i) => doc.dirty.has(i)), ...[...doc.dirty].filter((i) => !visible.includes(i))];
   for (const idx of order) {
     if (spent >= budget || performance.now() > until) break;
     doc.dirty.delete(idx);
     if (idx >= doc.tileCount) continue;
-    spent += compositeTile(doc, idx) + 1;
+    spent += compositeTile(doc, idx) + 1 + (doc.adjusting ? 1 : 0);
   }
   return doc.dirty.size > 0;
 }

@@ -99,7 +99,7 @@ test build driven with real input over the WebView debug port):
 - [x] Select all (`Ctrl+A`), deselect (`Ctrl+D`), invert (`Ctrl+I`), reselect
 - [x] Feather, expand, contract, border, smooth; select colour range (fuzziness, live preview)
 - [x] Quick mask (`Q`): paint a selection with any brush
-- [ ] Painting, fills, erasing and adjustments stay inside the selection (painting, fills and erasing: done)
+- [x] Painting, fills, erasing and adjustments stay inside the selection
 - [x] Move pixels (`M`) and move selection (`M` again): drag, nudge with arrows (1 px / `Ctrl` 10 px),
       scale with handles (`Shift` keep ratio, `Alt` from centre), rotate (`Shift` 15°)
 - [x] Cut, copy, copy merged, paste, paste into new layer, paste into new image (Windows clipboard)
@@ -119,15 +119,20 @@ the image, 0.44 s global; fill 60 ms; select all, invert, undo 13 ms; crop 180 m
 screen and nothing else happening, the marching ants cost under 1 % of one core.
 
 ## v0.3 — Adjustments
-- [ ] Live, GPU-previewed dialogs with before / after toggle and reset:
-      Levels (`Ctrl+L`, per channel, eyedroppers), Curves (`Ctrl+Shift+M`, per channel, points),
-      Hue / Saturation (`Ctrl+Shift+U`, per colour range), Brightness / Contrast (`Ctrl+Shift+T`),
-      Exposure (exposure, offset, gamma), Vibrance, Colour balance (shadows / midtones / highlights),
-      Black & white with channel mix (`Ctrl+Shift+G`), Channel mixer, Photo filter, Selective colour,
-      Shadows / highlights, Invert (`Ctrl+Shift+I`), Invert alpha (`Ctrl+Alt+I`), Posterize
-      (`Ctrl+Shift+P`), Threshold, Sepia (`Ctrl+Shift+E`), Gradient map, White balance (temperature / tint)
+- [x] Live, GPU-previewed dialogs with a preview toggle and reset, inside the selection:
+      Brightness / Contrast (`Ctrl+Shift+T`), Hue / Saturation (`Ctrl+Shift+U`, with colourise), Exposure
+      (exposure, offset, gamma), Vibrance, White balance (temperature / tint), Black & white with channel mix
+      (`Ctrl+Shift+G`), Posterize (`Ctrl+Shift+P`), Threshold; at once: Invert (`Ctrl+Shift+I`), Invert alpha
+      (`Ctrl+Alt+I`), Sepia (`Ctrl+Shift+E`)
+- [ ] Levels (`Ctrl+L`, per channel, eyedroppers), Curves (`Ctrl+Shift+M`, per channel, points)
+- [ ] Hue / Saturation per colour range, Colour balance (shadows / midtones / highlights), Channel mixer,
+      Photo filter, Selective colour, Shadows / highlights, Gradient map
 - [ ] Auto level (`Ctrl+Shift+L`), auto contrast, auto colour
 - [ ] Histogram panel (RGB, luminance, per channel), live under the pointer
+
+**Measured for v0.3.0** (8000 × 6000, test build, real input, fitted on screen): dragging a Hue / Saturation
+slider keeps frames at the display's rate (median 7 ms, 95th percentile 8 ms) while the whole picture
+follows; OK 0.24 s, invert 0.23 s, undo and redo under 50 ms.
 
 ## v0.4 — Filters and effects
 - [ ] Blur: Gaussian, box, motion, radial (spin and zoom), surface (edge-preserving), lens blur with bokeh,

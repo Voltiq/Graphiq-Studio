@@ -151,7 +151,8 @@ export function Viewport({ doc }: { doc: Doc }) {
       let draw = takeInvalidation() || animating;
       if (d.dirty.size) {
         // While something floats, rebuild a share of the tiles each frame so dragging stays smooth; the rest follow.
-        processDirty(d, visibleTiles(d, viewport.width, viewport.height), d.floating ? 48 : 600);
+        // While pixels move or an adjustment previews, every frame redoes the same tiles: a few at a time keeps frames even.
+        processDirty(d, visibleTiles(d, viewport.width, viewport.height), d.floating || d.adjusting ? 48 : 600);
         draw = true;
       }
       idle = draw || d.dirty.size ? 0 : idle + 1;

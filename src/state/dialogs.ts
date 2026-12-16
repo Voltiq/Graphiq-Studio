@@ -13,7 +13,8 @@ export type Dialog =
   | { kind: "shortcuts" }
   | { kind: "about" }
   | { kind: "refine"; docId: number; op: import("../engine/refine").RefineOp }
-  | { kind: "color-range"; docId: number };
+  | { kind: "color-range"; docId: number }
+  | { kind: "adjust"; docId: number; id: import("../engine/adjust").AdjustId };
 
 export interface Question {
   title: string;

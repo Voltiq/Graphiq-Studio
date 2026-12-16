@@ -60,6 +60,15 @@ export interface FloatingView {
   dispose(): void;
 }
 
+/** An adjustment being previewed (see adjust.ts): it stands in for its layer's tiles in the composite. */
+export interface AdjustView {
+  readonly layerId: number;
+  /** It changes empty tiles too, so they count as having pixels. */
+  readonly touchesEmpty: boolean;
+  /** Tile `idx` adjusted, or undefined to use the layer's own. */
+  render(idx: number): WebGLTexture | undefined;
+}
+
 let nextLayerId = 1;
 let nextDocId = 1;
 
@@ -103,6 +112,8 @@ export class Doc {
   selectionRev = 0;
   /** What the move tools are moving, if anything. */
   floating: FloatingView | null = null;
+  /** An adjustment dialog's live preview. */
+  adjusting: AdjustView | null = null;
 
   constructor(width: number, height: number, name: string) {
     this.width = width;
