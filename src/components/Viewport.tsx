@@ -6,7 +6,7 @@ import { drawView, processDirty, readPixel, visibleTiles } from "../engine/rende
 import { toImage, zoomAbout } from "../engine/view";
 import { t } from "../lib/i18n";
 import { toast } from "../lib/toast";
-import { activeDoc, app, bump, isMoveTool, paintSettings, rememberColor, type Rgba } from "../state/app";
+import { activeDoc, app, bump, isMoveTool, paintSettings, rememberColor, retouchSettings, type Rgba } from "../state/app";
 import { afterEdit, changed, settle } from "../state/editor";
 import { applyAffine, Floating, type Affine } from "../engine/floating";
 import type { Rect } from "../engine/selection";
@@ -15,6 +15,7 @@ import { pointer } from "../state/pointer";
 import { selectCommands, selectEllipse, selectLasso, selectRect, selectWand } from "../state/select";
 import type { SelectMode } from "../engine/selection";
 import { bucketFill, GradientDrag } from "../state/fill";
+import { insideSelection, PatchDrag, RetouchStroke, setSource, sourceMark } from "../state/retouch";
 import { invalidate, onViewChange, setView, stepAnimation, takeInvalidation, targetView, viewport, zoomStep } from "../state/viewport";
 
 const CHECKER = {
@@ -30,7 +31,9 @@ type Drag =
   | { kind: "lasso"; points: [number, number][]; mode: SelectMode }
   | { kind: "polygon"; points: [number, number][]; mode: SelectMode; hover: [number, number] | null }
   | { kind: "xform"; op: XformOp; m0: Affine; box: Rect; start: [number, number]; float: Floating }
-  | { kind: "gradient"; g: GradientDrag; end: [number, number] };
+  | { kind: "gradient"; g: GradientDrag; end: [number, number] }
+  | { kind: "retouch"; r: RetouchStroke }
+  | { kind: "patch"; p: PatchDrag };
 
 /** Where a point on the move box is on screen, in device pixels. */
 function boxPoint(d: Doc, at: { box: Rect; m: Affine }, u: number, v: number): [number, number] {
@@ -99,6 +102,7 @@ export function Viewport({ doc }: { doc: Doc }) {
   const outline = useRef<SVGSVGElement>(null);
   const handles = useRef<SVGSVGElement>(null);
   const gradientLine = useRef<SVGSVGElement>(null);
+  const source = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const [glError, setGlError] = useState<string | null>(null);
 
@@ -242,6 +246,7 @@ export function Viewport({ doc }: { doc: Doc }) {
     const [sx, sy] = local(e);
     const [ix, iy] = toImage(d.view, sx, sy);
     pointer.set(ix, iy, true);
+    moveSource(d, ix, iy);
     const s = paintSettings();
     if (!s) {
       el.style.display = "none";
@@ -254,12 +259,32 @@ export function Viewport({ doc }: { doc: Doc }) {
     el.classList.toggle("is-tiny", size < 6);
   }
 
+  /** The clone stamp's and healing brush's source, as a small cross where it is. */
+  function moveSource(d: Doc, ix: number, iy: number) {
+    const el = source.current;
+    if (!el || !d.view) return;
+    const tool = app.tool;
+    const g = drag.current;
+    let at: [number, number] | null = null;
+    if (tool === "clone" || tool === "heal") {
+      const shift = g?.kind === "retouch" ? g.r.shift : null;
+      at = shift ? [ix + shift[0], iy + shift[1]] : sourceMark(d, ix, iy, retouchSettings(tool)!);
+    }
+    if (!at) {
+      el.style.display = "none";
+      return;
+    }
+    const k = 1 / viewport.dpr;
+    el.style.display = "block";
+    el.style.transform = `translate(${(d.view.x + at[0] * d.view.zoom) * k}px, ${(d.view.y + at[1] * d.view.zoom) * k}px)`;
+  }
+
   /** The shape being drawn by a selection tool, as a dashed outline over the canvas. */
   function drawOutline(d: Doc) {
     const el = outline.current;
     const g = drag.current;
     if (!el) return;
-    if (!d.view || !g || (g.kind !== "marquee" && g.kind !== "lasso" && g.kind !== "polygon")) {
+    if (!d.view || !g || (g.kind !== "marquee" && g.kind !== "lasso" && g.kind !== "polygon" && g.kind !== "patch")) {
       if (el.classList.contains("is-drawing")) {
         el.classList.remove("is-drawing");
         el.querySelectorAll("path").forEach((p) => p.setAttribute("d", ""));
@@ -271,7 +296,12 @@ export function Viewport({ doc }: { doc: Doc }) {
     const sx = (x: number) => ((v.x + x * v.zoom) * k).toFixed(1);
     const sy = (y: number) => ((v.y + y * v.zoom) * k).toFixed(1);
     let path = "";
-    if (g.kind === "lasso" || g.kind === "polygon") {
+    if (g.kind === "patch") {
+      // Where the replacement comes from: the selection's box, moved.
+      const b = g.p.box;
+      const [dx, dy] = g.p.shift;
+      path = `M${sx(b.x + dx)} ${sy(b.y + dy)}H${sx(b.x + dx + b.w)}V${sy(b.y + dy + b.h)}H${sx(b.x + dx)}Z`;
+    } else if (g.kind === "lasso" || g.kind === "polygon") {
       const pts = g.kind === "polygon" && g.hover ? [...g.points, g.hover] : g.points;
       path = pts.map(([x, y], i) => `${i ? "L" : "M"}${sx(x)} ${sy(y)}`).join("");
       if (pts.length > 2) path += "Z";
@@ -453,6 +483,35 @@ export function Viewport({ doc }: { doc: Doc }) {
       bucketFill(d, ix, iy, secondary ? app.secondary : app.primary, { global: e.shiftKey || app.bucket.global, sampleImage: e.ctrlKey !== app.bucket.sampleImage });
       return;
     }
+    const rs = retouchSettings(tool);
+    if (rs) {
+      // Ctrl+click picks where the clone stamp and healing brush copy from.
+      if ((tool === "clone" || tool === "heal") && e.ctrlKey) {
+        setSource(d, ix, iy);
+        moveSource(d, ix, iy);
+        return;
+      }
+      const r = RetouchStroke.start(d, tool, ix, iy, rs);
+      if (!r) return;
+      // Red-eye works on a click.
+      if (tool === "red-eye") return r.end();
+      capture();
+      drag.current = { kind: "retouch", r };
+      moveSource(d, ix, iy);
+      return;
+    }
+    if (tool === "patch") {
+      capture();
+      // Inside the selection: drag it to where the replacement comes from. Elsewhere: draw the area.
+      if (insideSelection(d, ix, iy)) {
+        const p = PatchDrag.begin(d, ix, iy, app.clone.sampleAll);
+        if (p) {
+          drag.current = { kind: "patch", p };
+          drawOutline(d);
+        }
+      } else drag.current = { kind: "lasso", points: [[ix, iy]], mode: modeFor(e) };
+      return;
+    }
     if (tool === "gradient") {
       const g = GradientDrag.start(d, ix, iy, secondary);
       if (!g) return;
@@ -523,6 +582,11 @@ export function Viewport({ doc }: { doc: Doc }) {
       setView(d, { zoom: d.view.zoom, x: g.vx + (e.clientX - g.x) * k, y: g.vy + (e.clientY - g.y) * k });
       return;
     }
+    if (g.kind === "patch") {
+      g.p.moveTo(...toImage(d.view, ...local(e)));
+      drawOutline(d);
+      return;
+    }
     if (g.kind === "gradient") {
       const [ix, iy] = toImage(d.view, ...local(e));
       g.end = g.g.moveTo(ix, iy, e.shiftKey, (3 * viewport.dpr) / d.view.zoom);
@@ -544,6 +608,7 @@ export function Viewport({ doc }: { doc: Doc }) {
     for (const ev of events.length ? events : [e.nativeEvent]) {
       const [ix, iy] = toImage(d.view, ...local(ev));
       if (g.kind === "paint") g.session.add(ix, iy, pressureOf(ev));
+      else if (g.kind === "retouch") g.r.add(ix, iy, pressureOf(ev));
       else if (g.kind === "lasso") {
         const last = g.points[g.points.length - 1];
         // A new point only once the pointer has moved a screen pixel.
@@ -564,6 +629,11 @@ export function Viewport({ doc }: { doc: Doc }) {
     } else if (g.kind === "gradient") {
       g.g.end();
       drawGradientLine(d);
+    } else if (g.kind === "retouch") {
+      g.r.end();
+    } else if (g.kind === "patch") {
+      g.p.end();
+      drawOutline(d);
     } else if (g.kind === "paint") {
       g.session.end(g.label, g.icon);
       d.touch();
@@ -607,10 +677,15 @@ export function Viewport({ doc }: { doc: Doc }) {
         e.stopImmediatePropagation();
         return;
       }
-      if (g?.kind === "gradient" && e.key === "Escape") {
+      if ((g?.kind === "gradient" || g?.kind === "retouch" || g?.kind === "patch") && e.key === "Escape") {
         drag.current = null;
-        g.g.end(true);
-        if (d) drawGradientLine(d);
+        if (g.kind === "gradient") g.g.end(true);
+        else if (g.kind === "retouch") g.r.end(true);
+        else g.p.end(true);
+        if (d) {
+          drawGradientLine(d);
+          drawOutline(d);
+        }
         e.preventDefault();
         e.stopImmediatePropagation();
         return;
@@ -640,6 +715,13 @@ export function Viewport({ doc }: { doc: Doc }) {
       g.g.end(true);
       drawGradientLine(doc);
     }
+    if (g?.kind === "retouch" || g?.kind === "patch") {
+      drag.current = null;
+      if (g.kind === "retouch") g.r.end(true);
+      else g.p.end(true);
+      drawOutline(doc);
+    }
+    if (source.current && app.tool !== "clone" && app.tool !== "heal") source.current.style.display = "none";
   }, [app.tool, doc]);
 
   // Another tool puts down what the move tools were moving; so does leaving the document.
@@ -704,6 +786,7 @@ export function Viewport({ doc }: { doc: Doc }) {
     >
       <div ref={shadow} className="art-shadow" aria-hidden="true" />
       <div ref={cursor} className="brush-cursor" aria-hidden="true" />
+      <div ref={source} className="clone-source" aria-hidden="true" />
       <svg ref={outline} className="select-outline" aria-hidden="true">
         <path className="select-outline-under" />
         <path className="select-outline-dash" />

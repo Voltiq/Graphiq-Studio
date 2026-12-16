@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.5.1 — 2026-12-16
+
+Retouch tools: clone, heal, patch and red-eye.
+
+### Added
+- **Clone stamp** (`L`): `Ctrl`+click where to copy from, then paint it elsewhere. Aligned (the source
+  moves with you from stroke to stroke) or not (each stroke starts from the source point); a mark on the
+  canvas shows where it copies from.
+- **Healing brush** (`J`): copies like the clone stamp, then matches the copy's light and colour to what
+  surrounds it, so it blends in.
+- **Spot healing brush** (`J`): paint over a blemish and it's replaced from round it: the tool finds a
+  nearby patch whose surroundings match, and heals from there.
+- **Patch** (`J`): draw round an area (or select it any way), then drag it to where its replacement
+  comes from; it's healed in when you let go.
+- **Red-eye** (`J`): click a red pupil to take the red out and darken it; the brush size is the pupil's.
+- Each can read the active layer or every visible layer merged, so retouching onto an empty layer works.
+
+### Changed
+- The tool rail groups related tools into slots: a slot shows the tool you used last, and right click
+  or a long press opens the others. Tool keys cycle through a slot's tools as before.
+- The option bar scrolls sideways (with the mouse wheel) when the window is too narrow for all of it.
+
+### Fixed
+- The zoom in the option bar now follows the view as it changes.
+
 ## 0.5.0 — 2026-12-16
 
 The first paint tools of v0.5: the paint bucket and the gradient.

@@ -821,7 +821,7 @@ let screenLive = false;
  * The selection with a quick-mask stroke baked in: tiles the stroke touched
  * are redrawn, the others are copied. Null when nothing is left selected.
  */
-export function bakeMaskStroke(doc: Doc, sel: Selection | null, stroke: { mode: 1 | 2; opacity: number; tiles: Map<number, WebGLTexture> }): Selection | null {
+export function bakeMaskStroke(doc: Doc, sel: Selection | null, stroke: { mode: 1 | 2 | 3; opacity: number; tiles: Map<number, WebGLTexture> }): Selection | null {
   const g = getGpu();
   const { gl } = g;
   const p = progs();

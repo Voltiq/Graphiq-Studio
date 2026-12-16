@@ -110,10 +110,14 @@ vec4 composite(vec4 back, vec4 src, int m, vec2 px) {
   return vec4(co, as + ab * (1.0 - as));
 }
 
-/** A layer pixel with the stroke in progress applied: painted over it, or erased from it. */
-vec4 applyStroke(vec4 layer, float coverage, int strokeMode, vec4 color, float opacity) {
+/**
+ * A layer pixel with the stroke in progress applied: painted over it (mode 1), erased from it (2), or
+ * moved towards the tool's own version of the pixel, the target (3: clone, heal, dodge and the like).
+ */
+vec4 applyStroke(vec4 layer, float coverage, int strokeMode, vec4 color, float opacity, vec4 target) {
   float a = clamp(coverage, 0.0, 1.0) * opacity;
   if (strokeMode == 2) return layer * (1.0 - a);
+  if (strokeMode == 3) return layer + (target - layer) * a;
   float ca = a * color.a;
   return vec4(color.rgb * ca, ca) + layer * (1.0 - ca);
 }
@@ -141,6 +145,7 @@ uniform sampler2D u_stroke;
 uniform int u_strokeMode;
 uniform vec4 u_strokeColor;
 uniform float u_strokeOpacity;
+uniform sampler2D u_strokeTarget;
 uniform float u_opacity;
 uniform int u_mode;
 uniform vec2 u_origin;
@@ -160,7 +165,7 @@ void main() {
     vec4 f = texelFetch(u_float, p, 0);
     src = f + src * (1.0 - f.a);
   }
-  if (u_strokeMode > 0) src = applyStroke(src, texelFetch(u_stroke, p, 0).r * selAt(p), u_strokeMode, u_strokeColor, u_strokeOpacity);
+  if (u_strokeMode > 0) src = applyStroke(src, texelFetch(u_stroke, p, 0).r * selAt(p), u_strokeMode, u_strokeColor, u_strokeOpacity, u_strokeMode == 3 ? texelFetch(u_strokeTarget, p, 0) : src);
   o = composite(back, src * u_opacity, u_mode, u_origin + v_px);
 }`;
 
@@ -174,6 +179,7 @@ uniform sampler2D u_stroke;
 uniform int u_strokeMode;
 uniform vec4 u_strokeColor;
 uniform float u_strokeOpacity;
+uniform sampler2D u_strokeTarget;
 in vec2 v_uv;
 out vec4 o;
 ${BLEND_GLSL}
@@ -181,7 +187,7 @@ ${SEL_GLSL}
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
   vec4 src = u_hasSrc ? texelFetch(u_src, p, 0) : vec4(0.0);
-  o = applyStroke(src, texelFetch(u_stroke, p, 0).r * selAt(p), u_strokeMode, u_strokeColor, u_strokeOpacity);
+  o = applyStroke(src, texelFetch(u_stroke, p, 0).r * selAt(p), u_strokeMode, u_strokeColor, u_strokeOpacity, u_strokeMode == 3 ? texelFetch(u_strokeTarget, p, 0) : src);
 }`;
 
 /**

@@ -11,7 +11,7 @@ import { useSyncExternalStore } from "react";
 import type { Doc } from "../engine/document";
 import type { SelectMode } from "../engine/selection";
 
-export type ToolId = "move-pixels" | "move-selection" | "select-rect" | "select-lasso" | "select-ellipse" | "magic-wand" | "brush" | "pencil" | "eraser" | "paint-bucket" | "gradient" | "picker" | "pan" | "zoom";
+export type ToolId = "move-pixels" | "move-selection" | "select-rect" | "select-lasso" | "select-ellipse" | "magic-wand" | "brush" | "pencil" | "eraser" | "paint-bucket" | "gradient" | "clone" | "spot-heal" | "heal" | "patch" | "red-eye" | "picker" | "pan" | "zoom";
 
 export const SELECT_TOOLS: ToolId[] = ["select-rect", "select-lasso", "select-ellipse", "magic-wand"];
 export const isSelectTool = (tool: ToolId) => SELECT_TOOLS.includes(tool);
@@ -79,6 +79,16 @@ export interface BrushSettings {
   pressureFlow: boolean;
 }
 
+/** The clone stamp's and healing tools' brush, and what they read. */
+export interface RetouchSettings extends BrushSettings {
+  /** The source moves with each stroke (off: every stroke starts from the source point). */
+  aligned: boolean;
+  /** Read every visible layer merged, not just the active one. */
+  sampleAll: boolean;
+  /** Red-eye: how much darker the pupil gets, 0–1. */
+  darken: number;
+}
+
 export type ThemeChoice = "dark" | "light" | "system";
 
 export interface Prefs {
@@ -95,6 +105,8 @@ const TOOLS_KEY = "graphiq-studio.tools";
 export const DEFAULT_PREFS: Prefs = { theme: "dark", accent: "#6457f0", checkUpdates: true, gpuTileBudget: 3000 };
 
 const DEFAULT_BRUSH: BrushSettings = { size: 24, hardness: 0.8, opacity: 1, flow: 1, spacing: 0.12, smoothing: 0.2, pressureSize: true, pressureFlow: false };
+
+const DEFAULT_RETOUCH: RetouchSettings = { ...DEFAULT_BRUSH, hardness: 0.5, size: 60, aligned: true, sampleAll: false, darken: 0.5, pressureSize: false };
 
 const DEFAULT_BUCKET: BucketSettings = { tolerance: 0.35, global: false, sampleImage: false, opacity: 1 };
 const DEFAULT_GRADIENT: GradientSettings = {
@@ -129,6 +141,10 @@ const savedTools = load(TOOLS_KEY, {
   wand: { tolerance: 0.35, global: false, sampleImage: false } as WandSettings,
   bucket: DEFAULT_BUCKET,
   gradient: DEFAULT_GRADIENT,
+  clone: DEFAULT_RETOUCH,
+  heal: DEFAULT_RETOUCH,
+  spotHeal: { ...DEFAULT_RETOUCH, size: 40, hardness: 0.7 },
+  redEye: { ...DEFAULT_RETOUCH, size: 30, hardness: 0.6 },
 });
 
 export const app = {
@@ -149,6 +165,10 @@ export const app = {
   wand: Object.assign({ tolerance: 0.35, global: false, sampleImage: false } as WandSettings, savedTools.wand),
   bucket: { ...DEFAULT_BUCKET, ...savedTools.bucket },
   gradient: { ...DEFAULT_GRADIENT, ...savedTools.gradient },
+  clone: { ...DEFAULT_RETOUCH, ...savedTools.clone } as RetouchSettings,
+  heal: { ...DEFAULT_RETOUCH, ...savedTools.heal } as RetouchSettings,
+  spotHeal: { ...DEFAULT_RETOUCH, ...savedTools.spotHeal } as RetouchSettings,
+  redEye: { ...DEFAULT_RETOUCH, ...savedTools.redEye } as RetouchSettings,
   /** Quick mask: the selection shows as a red tint and painting edits it. */
   quickMask: false,
   prefs: load(PREFS_KEY, DEFAULT_PREFS),
@@ -181,6 +201,10 @@ function persist() {
         wand: app.wand,
         bucket: app.bucket,
         gradient: app.gradient,
+        clone: app.clone,
+        heal: app.heal,
+        spotHeal: app.spotHeal,
+        redEye: app.redEye,
       }),
     );
   } catch {
@@ -205,7 +229,12 @@ export function activeDoc(): Doc | null {
 
 /** The settings of the painting tool in use, if it is one. */
 export function paintSettings(tool = app.tool): BrushSettings | null {
-  return tool === "brush" ? app.brush : tool === "eraser" ? app.eraser : tool === "pencil" ? app.pencil : null;
+  return tool === "brush" ? app.brush : tool === "eraser" ? app.eraser : tool === "pencil" ? app.pencil : retouchSettings(tool);
+}
+
+/** The settings of the retouch tool in use, if it is one. */
+export function retouchSettings(tool = app.tool): RetouchSettings | null {
+  return tool === "clone" ? app.clone : tool === "heal" ? app.heal : tool === "spot-heal" ? app.spotHeal : tool === "red-eye" ? app.redEye : null;
 }
 
 export function rememberColor(c: Rgba) {

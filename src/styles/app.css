@@ -210,8 +210,19 @@ button {
   margin: 0 var(--space-150);
   padding: 0 var(--space-150) 0 var(--space-075);
   border-radius: var(--r-lg);
-  overflow: hidden;
+  /* Too narrow for every option: the bar scrolls sideways (the wheel scrolls it). */
+  overflow: auto hidden;
+  scrollbar-width: none;
   white-space: nowrap;
+}
+
+.optbar > * {
+  flex-shrink: 0;
+}
+
+.optbar > .opt-hint {
+  flex-shrink: 1;
+  min-width: 12rem;
 }
 
 .toolchip {
@@ -542,7 +553,11 @@ button {
 
 .viewport.tool-brush,
 .viewport.tool-pencil,
-.viewport.tool-eraser {
+.viewport.tool-eraser,
+.viewport.tool-clone,
+.viewport.tool-heal,
+.viewport.tool-spot-heal,
+.viewport.tool-red-eye {
   cursor: none;
 }
 
@@ -552,6 +567,7 @@ button {
 .viewport.tool-select-lasso,
 .viewport.tool-magic-wand,
 .viewport.tool-paint-bucket,
+.viewport.tool-patch,
 .viewport.tool-gradient {
   cursor: crosshair;
 }
@@ -2418,4 +2434,52 @@ button {
 }
 .grad-hex {
   width: 6.5rem;
+}
+
+/* Where the clone stamp and healing brush copy from: a small cross in a ring. */
+.clone-source {
+  display: none;
+  position: absolute;
+  left: -9px;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+  border-radius: 50%;
+  border: 1.5px solid #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.55), inset 0 0 0 1px rgb(0 0 0 / 0.55);
+}
+.clone-source::before,
+.clone-source::after {
+  content: "";
+  position: absolute;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.45);
+}
+.clone-source::before {
+  left: 50%;
+  top: 3px;
+  bottom: 3px;
+  width: 1px;
+  margin-left: -0.5px;
+}
+.clone-source::after {
+  top: 50%;
+  left: 3px;
+  right: 3px;
+  height: 1px;
+  margin-top: -0.5px;
+}
+
+/* A slot with more tools: a small corner mark; right click or a long press opens them. */
+.tool.has-more::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-bottom: 4px solid currentColor;
+  opacity: 0.55;
 }

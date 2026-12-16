@@ -110,32 +110,57 @@ export class StrokeSession {
   readonly stroke: Stroke;
   private path: DabPath;
   private lastPoint = { x: 0, y: 0, p: 1 };
+  /** The box the dabs so far cover, in image pixels. */
+  private box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
 
   constructor(
     private doc: Doc,
     layerId: number,
-    mode: 1 | 2,
+    mode: 1 | 2 | 3,
     color: [number, number, number, number],
     opacity: number,
     private settings: DabSettings,
     /** Quick mask: paint the selection instead of the layer. */
     mask = false,
+    /** Mode 3: what the stroke moves the layer towards. */
+    target?: (idx: number) => WebGLTexture | null,
   ) {
-    this.stroke = { layerId: mask ? -1 : layerId, mode, color, opacity, tiles: new Map(), mask };
+    this.stroke = { layerId: mask ? -1 : layerId, mode, color, opacity, tiles: new Map(), mask, target };
     doc.stroke = this.stroke;
     this.path = new DabPath(settings);
   }
 
   add(x: number, y: number, pressure: number) {
     this.lastPoint = { x, y, p: pressure };
-    const dabs = this.path.add(x, y, pressure);
-    if (dabs.length) drawDabs(this.doc, this.stroke, new Float32Array(dabs), this.settings.hardness, this.settings.aliased);
+    this.draw(this.path.add(x, y, pressure));
+  }
+
+  private draw(dabs: number[]) {
+    if (!dabs.length) return;
+    for (let i = 0; i < dabs.length; i += 4) {
+      const r = dabs[i + 2] + 1;
+      this.box.x0 = Math.min(this.box.x0, dabs[i] - r);
+      this.box.y0 = Math.min(this.box.y0, dabs[i + 1] - r);
+      this.box.x1 = Math.max(this.box.x1, dabs[i] + r);
+      this.box.y1 = Math.max(this.box.y1, dabs[i + 1] + r);
+    }
+    drawDabs(this.doc, this.stroke, new Float32Array(dabs), this.settings.hardness, this.settings.aliased);
+  }
+
+  /** Lays the last dabs (smoothing catches up with the pointer); `end` does this too. */
+  finish() {
+    this.draw(this.path.finish(this.lastPoint.x, this.lastPoint.y, this.lastPoint.p));
+  }
+
+  /** The box the stroke covers, in image pixels; null before the first dab. */
+  bounds(): { x: number; y: number; w: number; h: number } | null {
+    const b = this.box;
+    return b.x1 < b.x0 ? null : { x: b.x0, y: b.y0, w: b.x1 - b.x0, h: b.y1 - b.y0 };
   }
 
   /** Bakes the stroke into its layer as one undo step. */
   end(label: string, icon: string) {
-    const dabs = this.path.finish(this.lastPoint.x, this.lastPoint.y, this.lastPoint.p);
-    if (dabs.length) drawDabs(this.doc, this.stroke, new Float32Array(dabs), this.settings.hardness, this.settings.aliased);
+    this.finish();
     if (this.stroke.mask) {
       const next = this.stroke.tiles.size ? bakeMaskStroke(this.doc, this.doc.selection, this.stroke) : this.doc.selection;
       releaseStroke(this.stroke);

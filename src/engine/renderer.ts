@@ -68,7 +68,7 @@ function contributors(doc: Doc, idx: number): Layer[] {
     (l) =>
       l.visible &&
       l.opacity > 0 &&
-      (l.tiles[idx] || (s && s.layerId === l.id && s.tiles.has(idx) && s.mode === 1) || (f && f.layerId === l.id && f.tile(idx)) || (adj?.touchesEmpty && adj.layerId === l.id)),
+      (l.tiles[idx] || (s && s.layerId === l.id && s.tiles.has(idx) && s.mode !== 2) || (f && f.layerId === l.id && f.tile(idx)) || (adj?.touchesEmpty && adj.layerId === l.id)),
   );
 }
 
@@ -78,6 +78,8 @@ interface Pass {
   mode: number;
   strokeTex?: WebGLTexture;
   stroke?: Stroke;
+  /** The stroke's target for this tile (mode 3). */
+  targetTex?: WebGLTexture | null;
   /** Moved pixels over this layer's own. */
   floatTex?: WebGLTexture | null;
   /** Pixels in place of the tile's (an adjustment's preview). */
@@ -100,6 +102,7 @@ function stackInto(doc: Doc, idx: number, passes: Pass[], target: WebGLTexture) 
   gl.uniform1i(u.u_stroke, 2);
   gl.uniform1i(u.u_sel, 3);
   gl.uniform1i(u.u_float, 4);
+  gl.uniform1i(u.u_strokeTarget, 5);
   gl.uniform2f(u.u_origin, x, y);
   if (passes.some((p) => p.strokeTex)) bindSelection(u, doc.selection, idx);
   let back: WebGLTexture | null = null;
@@ -123,6 +126,8 @@ function stackInto(doc: Doc, idx: number, passes: Pass[], target: WebGLTexture) 
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, pass.floatTex ?? null);
     gl.uniform1i(u.u_hasFloat, pass.floatTex ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, pass.targetTex ?? null);
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1f(u.u_opacity, pass.opacity);
     gl.uniform1i(u.u_mode, pass.mode);
@@ -130,6 +135,8 @@ function stackInto(doc: Doc, idx: number, passes: Pass[], target: WebGLTexture) 
     back = to;
   });
   gl.activeTexture(gl.TEXTURE4);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.activeTexture(gl.TEXTURE5);
   gl.bindTexture(gl.TEXTURE_2D, null);
   gl.activeTexture(gl.TEXTURE0);
 }
@@ -149,6 +156,8 @@ export function compositeTile(doc: Doc, idx: number): number {
   // The preview renders first: it uses a program of its own.
   const adj = doc.adjusting;
   const srcTex = adj && layers.some((l) => l.id === adj.layerId) ? adj.render(idx) : undefined;
+  // So does the stroke's target.
+  const targetTex = s?.mode === 3 && s.target && s.tiles.has(idx) ? s.target(idx) : null;
   stackInto(
     doc,
     idx,
@@ -156,13 +165,18 @@ export function compositeTile(doc: Doc, idx: number): number {
       const strokeTex = s && s.layerId === l.id ? s.tiles.get(idx) : undefined;
       const floatTex = doc.floating && doc.floating.layerId === l.id ? doc.floating.tile(idx) : null;
       const own = adj && adj.layerId === l.id ? srcTex : undefined;
-      return { tile: l.tiles[idx], opacity: l.opacity, mode: BLEND_INDEX[l.blend], strokeTex, stroke: s ?? undefined, floatTex, srcTex: own };
+      return { tile: l.tiles[idx], opacity: l.opacity, mode: BLEND_INDEX[l.blend], strokeTex, stroke: s ?? undefined, floatTex, srcTex: own, targetTex: strokeTex ? targetTex : null };
     }),
     comp,
   );
   gl.bindTexture(gl.TEXTURE_2D, comp);
   gl.generateMipmap(gl.TEXTURE_2D);
   return layers.length;
+}
+
+/** Merges layer tiles (bottom first, each with its opacity and blend mode) for tile `idx` into `target`. */
+export function mergeTile(doc: Doc, idx: number, passes: { tile: Tile | null; opacity: number; mode: number }[], target: WebGLTexture) {
+  stackInto(doc, idx, passes, target);
 }
 
 /**
@@ -368,6 +382,9 @@ export function bakeStroke(doc: Doc, stroke: Stroke): Map<number, Tile | null> {
   const layer = doc.layer(stroke.layerId);
   const out = new Map<number, Tile | null>();
   if (!layer) return out;
+  // Targets first: making one uses a program of its own.
+  const targets = new Map<number, WebGLTexture | null>();
+  if (stroke.mode === 3 && stroke.target) for (const idx of stroke.tiles.keys()) targets.set(idx, stroke.target(idx));
   gl.useProgram(g.merge.program);
   gl.bindVertexArray(g.quad);
   gl.disable(gl.BLEND);
@@ -379,6 +396,7 @@ export function bakeStroke(doc: Doc, stroke: Stroke): Map<number, Tile | null> {
   gl.uniform4f(u.u_strokeColor, ...stroke.color);
   gl.uniform1f(u.u_strokeOpacity, stroke.opacity);
   gl.uniform1i(u.u_sel, 3);
+  gl.uniform1i(u.u_strokeTarget, 5);
   const sel = doc.selection;
   for (const [idx, mask] of stroke.tiles) {
     const src = layer.tiles[idx];
@@ -392,9 +410,15 @@ export function bakeStroke(doc: Doc, stroke: Stroke): Map<number, Tile | null> {
     gl.uniform1i(u.u_hasSrc, src ? 1 : 0);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, mask);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, targets.get(idx) ?? null);
+    gl.activeTexture(gl.TEXTURE0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     out.set(idx, new Tile(tex));
   }
+  gl.activeTexture(gl.TEXTURE5);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.activeTexture(gl.TEXTURE0);
   return out;
 }
 

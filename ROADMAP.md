@@ -200,7 +200,7 @@ size; wider ones at a reduced size, which matches an exact Gaussian to within on
 ## v0.5 — Paint and retouch tools
 - [x] Paint bucket (`F`): tolerance, contiguous / global (`Shift`), sample layer or image (`Ctrl`)
 - [x] Gradient (`G`): linear, radial, angle, reflected, diamond, conical; editable stops; right drag reverses
-- [ ] Clone stamp (`L`, `Ctrl+click` source, aligned), Healing brush, Spot healing (content-aware patch
+- [x] Clone stamp (`L`, `Ctrl+click` source, aligned), Healing brush, Spot healing (content-aware patch
       from the surroundings), Patch, Red-eye
 - [ ] Recolor (`R`), Dodge / Burn / Sponge, Smudge, Blur / Sharpen brush
 - [ ] Brush engine: tip shapes (round, square, textured, image tips), angle and roundness, scatter, jitter
@@ -211,6 +211,10 @@ size; wider ones at a reduced size, which matches an exact Gaussian to within on
 - [ ] Shapes (`O` twice, `A` cycles shape): rectangle, rounded rectangle, ellipse, polygon, star, arrow, line
       (`O`) with caps; fill and stroke; editable shape layers
 - [ ] Pen tool: Bézier paths, convert to selection, stroke and fill paths, Paths panel
+
+**Measured for v0.5.1** (8000 × 6000, test build, real input): painting with the clone stamp keeps a 7 ms
+median frame, p95 7–8 ms. Letting go of a healing stroke heals it in 0.09 s, spot healing (finding the
+source included) in 0.09 s, a patch in 0.05 s; a red-eye click takes 0.03 s.
 
 **Measured for v0.5.0** (8000 × 6000, test build, real input, the PC as busy as for v0.4.2): dragging a
 gradient keeps a 7–8 ms median frame, p95 17–18 ms, after one slow first frame (up to 0.3 s) while the

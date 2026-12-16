@@ -3,9 +3,11 @@ import type { SelectMode } from "../engine/selection";
 import { formatZoom } from "../engine/view";
 import { icon } from "../lib/icons";
 import { t } from "../lib/i18n";
-import { activeDoc, app, bump, isSelectTool, paintSettings, useApp } from "../state/app";
+import { activeDoc, app, bump, isSelectTool, paintSettings, retouchSettings, useApp } from "../state/app";
 import { TOOLS } from "../state/commands";
-import { actualSize, fit, zoomStep } from "../state/viewport";
+import { actualSize, fit, onViewChange, zoomStep } from "../state/viewport";
+import { useEffect, useState } from "react";
+import type { Doc } from "../engine/document";
 import { settle } from "../state/editor";
 import { openDialog } from "../state/dialogs";
 import { GRADIENT_KINDS, type GradientKind } from "../engine/gradient";
@@ -30,6 +32,13 @@ const KIND_LABELS: Record<GradientKind, string> = {
   conical: "Conical",
 };
 
+/** The zoom, kept up to date as the view changes (which doesn't re-render the bar). */
+function ZoomValue({ doc }: { doc: Doc }) {
+  const [, setTick] = useState(0);
+  useEffect(() => onViewChange(() => setTick((n) => n + 1)), []);
+  return <output className="opt-value opt-zoom">{doc.view ? formatZoom(doc.view.zoom) : ""}</output>;
+}
+
 function Opt({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="opt">
@@ -45,7 +54,10 @@ export function OptionBar() {
   const tool = TOOLS.find((x) => x.id === a.tool)!;
   const Icon = icon(tool.icon)!;
   const s = paintSettings();
+  const rs = retouchSettings();
   const doc = activeDoc();
+  // The red-eye tool has only a size; spot healing a size and hardness.
+  const simple = a.tool === "red-eye" || a.tool === "spot-heal";
   const set = (patch: Partial<NonNullable<typeof s>>) => {
     Object.assign(s!, patch);
     bump();
@@ -53,7 +65,16 @@ export function OptionBar() {
   const pct = (v: number) => `${Math.round(v * 100)}%`;
 
   return (
-    <div className="optbar" role="toolbar" aria-label={t("Tool options")}>
+    <div
+      className="optbar"
+      role="toolbar"
+      aria-label={t("Tool options")}
+      onWheel={(e) => {
+        // A plain wheel scrolls the bar sideways when it doesn't fit (sliders take their own wheel).
+        const el = e.currentTarget;
+        if (el.scrollWidth > el.clientWidth && !e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY;
+      }}
+    >
       <div className="toolchip">
         <span className="toolchip-icon">
           <Icon size={14} aria-hidden="true" />
@@ -73,7 +94,13 @@ export function OptionBar() {
             <Slider className="opt-slider" label={t("Brush size")} value={s.size} min={1} max={a.tool === "pencil" ? 64 : 1000} gamma={2.6} onChange={(v) => set({ size: v })} format={(v) => `${v} px`} />
             <NumberField label={t("Brush size")} value={s.size} min={1} max={2000} suffix="px" width="4.75rem" onChange={(v) => set({ size: v })} />
           </Opt>
-          {a.tool !== "pencil" && (
+          {a.tool === "spot-heal" && (
+            <Opt label={t("Hardness")}>
+              <Slider className="opt-slider" label={t("Hardness")} value={Math.round(s.hardness * 100)} min={0} max={100} defaultValue={70} format={(v) => `${v}%`} onChange={(v) => set({ hardness: v / 100 })} />
+              <output className="opt-value">{pct(s.hardness)}</output>
+            </Opt>
+          )}
+          {a.tool !== "pencil" && !simple && (
             <>
               <Opt label={t("Hardness")}>
                 <Slider className="opt-slider" label={t("Hardness")} value={Math.round(s.hardness * 100)} min={0} max={100} defaultValue={80} format={(v) => `${v}%`} onChange={(v) => set({ hardness: v / 100 })} />
@@ -104,6 +131,36 @@ export function OptionBar() {
             </>
           )}
           {a.tool === "pencil" && <span className="opt-hint">{t("Hard pixels, no smoothing: for pixel art and masks.")}</span>}
+          {rs && (
+            <>
+              <span className="vsep" aria-hidden="true" />
+              {(a.tool === "clone" || a.tool === "heal") && (
+                <Checkbox checked={rs.aligned} onChange={(v) => ((rs.aligned = v), bump())}>
+                  {t("Aligned")}
+                </Checkbox>
+              )}
+              {a.tool !== "red-eye" && (
+                <Checkbox checked={rs.sampleAll} onChange={(v) => ((rs.sampleAll = v), bump())}>
+                  {t("All layers")}
+                </Checkbox>
+              )}
+              {a.tool === "red-eye" && (
+                <Opt label={t("Darken")}>
+                  <Slider className="opt-slider" label={t("Darken")} value={Math.round(rs.darken * 100)} min={0} max={100} defaultValue={50} format={(v) => `${v}%`} onChange={(v) => ((rs.darken = v / 100), bump())} />
+                  <output className="opt-value">{pct(rs.darken)}</output>
+                </Opt>
+              )}
+              <span className="opt-hint">
+                {a.tool === "clone"
+                  ? t("Ctrl+click where to copy from, then paint.")
+                  : a.tool === "heal"
+                    ? t("Ctrl+click where to copy from, then paint: the copy takes on the light and colour round it.")
+                    : a.tool === "spot-heal"
+                      ? t("Paint over a blemish: it's replaced from round it.")
+                      : t("Click a red pupil. The brush size is the pupil's.")}
+              </span>
+            </>
+          )}
         </>
       )}
 
@@ -196,6 +253,15 @@ export function OptionBar() {
         </>
       )}
 
+      {a.tool === "patch" && (
+        <>
+          <Checkbox checked={a.clone.sampleAll} onChange={(v) => ((app.clone.sampleAll = v), bump())}>
+            {t("All layers")}
+          </Checkbox>
+          <span className="opt-hint">{t("Draw round the area to fix, then drag it to where its replacement comes from.")}</span>
+        </>
+      )}
+
       {a.tool === "paint-bucket" && (
         <>
           <Opt label={t("Tolerance")}>
@@ -275,7 +341,7 @@ export function OptionBar() {
       {(a.tool === "zoom" || a.tool === "pan") && doc && (
         <>
           <IconButton icon={Minus} label={t("Zoom out")} shortcut="Ctrl+-" onClick={() => zoomStep(doc, -1)} />
-          <output className="opt-value opt-zoom">{doc.view ? formatZoom(doc.view.zoom) : ""}</output>
+          <ZoomValue doc={doc} />
           <IconButton icon={Plus} label={t("Zoom in")} shortcut="Ctrl++" onClick={() => zoomStep(doc, 1)} />
           <span className="vsep" aria-hidden="true" />
           <Button spacing="compact" iconBefore={Maximize} shortcut="Ctrl+B" onClick={() => fit(doc)}>
