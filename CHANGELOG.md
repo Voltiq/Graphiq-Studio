@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.4 — 2026-12-17
+
+Warp.
+
+### Added
+- **Warp** (Edit ▸ Warp, or the move tools' **Warp** mode): bends what's selected, or the whole layer,
+  on a 4 × 4 Bézier net.
+  - **Points:** drag any of the sixteen.
+  - **Surface:** drag the picture itself, and the points nearby follow so that the spot you grabbed
+    stays under the pointer.
+  - **Presets:** Arc, Arch, Bulge, Flag, Wave, Fish, Rise, Inflate, Squeeze and Twist, each with a
+    **Bend** from -100 to 100%. Editing a preset by hand makes it Custom. **Reset warp** goes back to
+    the plain box.
+  - **Apply and cancel:** Enter puts it down as one "Warp" step, and Esc puts it back.
+  - **What follows the warp:** the selection outline, and a whole layer's linked mask.
+- **Preview:** the warped pixels are drawn on the GPU as a fine mesh, 32 × 32 cells per tile, so even
+  an 8000 × 6000 layer bends at full frame rate.
+
 ## 0.7.3 — 2026-12-17
 
 Free transform.

@@ -104,6 +104,8 @@ export function fromNumbers(box: Rect, n: XfNumbers): Affine {
 export function freeTransform(doc: Doc | null) {
   if (!doc) return;
   app.tool = "move-pixels";
+  // Warp has its own net, put on as the pixels are lifted.
+  if (app.transformMode === "warp") app.transformMode = "scale";
   floatFor(doc, true);
   changed();
 }

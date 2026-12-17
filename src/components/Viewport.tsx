@@ -15,6 +15,8 @@ import { dragTransform, dragXf, floatFor, HANDLES, insideQuad, moveBox, nudge, t
 import { commitCrop, cropCursor, cropDown, cropHit, cropMove, cropSession, cropUp, type CropDrag } from "../state/crop";
 import { commitPerspective, perspectiveDown, perspectiveHit, perspectiveMove, perspectiveSession, perspectiveUp, type PerspectiveDrag } from "../state/perspective";
 import { CropOverlay, PerspectiveOverlay } from "./CropOverlay";
+import { WarpOverlay } from "./WarpOverlay";
+import { warpDown, warpHit, warpMove, type WarpDrag } from "../state/warp";
 import { pointer } from "../state/pointer";
 import { selectCommands, selectEllipse, selectLasso, selectRect, selectWand } from "../state/select";
 import type { SelectMode } from "../engine/selection";
@@ -54,7 +56,8 @@ type Drag =
   | { kind: "line-end"; s: ShapeSession; end: 0 | 1 }
   | { kind: "pen"; p: PenDrag }
   | { kind: "crop"; c: CropDrag }
-  | { kind: "perspective"; p: PerspectiveDrag };
+  | { kind: "perspective"; p: PerspectiveDrag }
+  | { kind: "warp"; w: WarpDrag };
 
 const penMods = (e: { shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean }) => ({ shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey });
 
@@ -498,7 +501,8 @@ export function Viewport({ doc }: { doc: Doc }) {
     const el = handles.current;
     if (!el) return;
     const tool = app.tool;
-    const at = d.view && isMoveTool(tool) ? moveBox(d, tool === "move-pixels") : d.view ? shapeBox(d) : null;
+    // Warping, the net has its own handles.
+    const at = d.view && isMoveTool(tool) ? (app.transformMode === "warp" ? null : moveBox(d, tool === "move-pixels")) : d.view ? shapeBox(d) : null;
     const corners = at ? [boxPoint(d, at, 0, 0), boxPoint(d, at, 1, 0), boxPoint(d, at, 1, 1), boxPoint(d, at, 0, 1)] : [];
     // A line being edited: a handle at each end.
     const ls = shapeSession();
@@ -646,6 +650,17 @@ export function Viewport({ doc }: { doc: Doc }) {
       if (!p) return;
       capture();
       drag.current = { kind: "perspective", p };
+      return;
+    }
+
+    if (isMoveTool(tool) && app.transformMode === "warp") {
+      if (secondary) return;
+      if (tool === "move-pixels" && !canChange(d, d.active, "position")) return;
+      const w = warpDown(d, ix, iy, (7 * viewport.dpr) / d.view.zoom);
+      if (!w) return;
+      capture();
+      drag.current = { kind: "warp", w };
+      changed();
       return;
     }
 
@@ -860,8 +875,15 @@ export function Viewport({ doc }: { doc: Doc }) {
     const d = activeDoc();
     if (!d?.view) return;
     if (!g && isMoveTool(app.tool)) {
-      const at = moveBox(d, app.tool === "move-pixels");
-      host.current!.dataset.xf = at ? hitBox(d, at, ...local(e)).cursor : "";
+      if (app.transformMode === "warp") host.current!.dataset.xf = warpHit(d, ...toImage(d.view, ...local(e)), (7 * viewport.dpr) / d.view.zoom) ? "move" : "";
+      else {
+        const at = moveBox(d, app.tool === "move-pixels");
+        host.current!.dataset.xf = at ? hitBox(d, at, ...local(e)).cursor : "";
+      }
+    }
+    if (g?.kind === "warp") {
+      warpMove(g.w, ...toImage(d.view, ...local(e)));
+      return;
     }
     if (!g && app.tool === "crop") {
       const s = cropSession(d);
@@ -989,6 +1011,8 @@ export function Viewport({ doc }: { doc: Doc }) {
     const d = activeDoc();
     if (!g || !d) return;
     if (g.kind === "xform") {
+      changed();
+    } else if (g.kind === "warp") {
       changed();
     } else if (g.kind === "perspective") {
       perspectiveUp(d);
@@ -1188,6 +1212,7 @@ export function Viewport({ doc }: { doc: Doc }) {
       <TextEditor />
       <CropOverlay doc={doc} />
       <PerspectiveOverlay doc={doc} />
+      <WarpOverlay doc={doc} />
       <svg ref={pathSvg} className="path-overlay" aria-hidden="true">
         <path className="path-under" />
         <path className="path-line" />

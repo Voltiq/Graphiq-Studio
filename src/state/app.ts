@@ -9,6 +9,7 @@
 import { PLAIN_SHAPE, type BrushShape } from "../engine/dynamics";
 import type { GradientKind, GradientStop } from "../engine/gradient";
 import type { Resample } from "../engine/resample";
+import type { WarpPreset } from "../engine/warp";
 import { useSyncExternalStore } from "react";
 import type { Doc } from "../engine/document";
 import type { SelectMode } from "../engine/selection";
@@ -164,7 +165,7 @@ function load<T extends object>(key: string, fallback: T): T {
 }
 
 /** The crop tool's options. Ratio: "free", "original", or "w:h" (custom: `custom`). */
-export type TransformMode = "scale" | "skew" | "distort" | "perspective";
+export type TransformMode = "scale" | "skew" | "distort" | "perspective" | "warp";
 
 export interface CropSettings {
   ratio: string;
@@ -234,6 +235,8 @@ export const app = {
   cropStraighten: false,
   /** What the move box's handles do: scale (and rotate outside), skew, distort or perspective. */
   transformMode: "scale" as TransformMode,
+  /** The warp preset and how far it bends (-1 to 1). */
+  warp: { preset: "custom" as WarpPreset, bend: 0.5 },
   /** How transformed pixels are resampled when put down. */
   transformResample: (globalThis.localStorage?.getItem("graphiq-studio.transformResample") ?? "bicubic") as Resample,
   /** Quick mask: the selection shows as a red tint and painting edits it. */

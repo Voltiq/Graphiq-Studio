@@ -20,6 +20,7 @@ import type { Step } from "./history";
 import { clipRect, FULL, intersectRect, kindOf, knowTightBounds, rectMask, Selection, tightBounds, type MaskTile, type Rect } from "./selection";
 import { flushImage, transformTiles, unpremultiply } from "./renderer";
 import { warpGrid, type Resample } from "./resample";
+import { patchBounds, type Net } from "./warp";
 import { Tile } from "./tile";
 import { applyXf, composeXf, glMat3, IDENTITY, invertXf, isAffine, isExact, sameXf, toMat3, type Affine, type Mat3, type Xf } from "./xform";
 
@@ -100,7 +101,36 @@ const FULL_VS = `#version 300 es
 in vec2 a_pos;
 void main() { gl_Position = vec4(a_pos * 2.0 - 1.0, 0.0, 1.0); }`;
 
-let programs: { xf: Program; xfMask: Program; lift: Program; over: Program } | null = null;
+/** One source tile drawn through the warp's Bézier patch, as a fine mesh, into a target. */
+const MESH_VS = `#version 300 es
+in vec2 a_pos;
+uniform vec2 u_origin;   // the source tile's corner, in image pixels
+uniform float u_size;
+uniform vec4 u_box;      // the box the patch spans
+uniform vec2 u_net[16];  // its control points, in the target's pixels before u_offset
+uniform vec2 u_offset;
+uniform vec2 u_target;
+uniform vec4 u_uv;
+uniform float u_flip;
+out vec2 v_uv;
+vec4 bern(float t) { float s = 1.0 - t; return vec4(s * s * s, 3.0 * t * s * s, 3.0 * t * t * s, t * t * t); }
+void main() {
+  vec2 uv = (u_origin + a_pos * u_size - u_box.xy) / u_box.zw;
+  vec4 bu = bern(uv.x);
+  vec4 bv = bern(uv.y);
+  vec2 p = vec2(0.0);
+  for (int j = 0; j < 4; j++)
+    for (int i = 0; i < 4; i++) p += bu[i] * bv[j] * u_net[j * 4 + i];
+  p -= u_offset;
+  v_uv = u_uv.xy + a_pos * u_uv.zw;
+  vec2 clip = p / u_target * 2.0 - 1.0;
+  gl_Position = vec4(clip.x, clip.y * u_flip, 0.0, 1.0);
+}`;
+
+/** Cells across (and down) each tile's mesh: 16 pixels apiece. */
+const MESH_CELLS = 32;
+
+let programs: { xf: Program; xfMask: Program; mesh: Program; meshMask: Program; lift: Program; over: Program; grid: WebGLVertexArrayObject } | null = null;
 
 function progs() {
   if (!programs) {
@@ -108,27 +138,87 @@ function progs() {
     programs = {
       xf: createProgram(gl, XF_VS, XF_FS),
       xfMask: createProgram(gl, XF_VS, XF_MASK_FS),
+      mesh: createProgram(gl, MESH_VS, XF_FS),
+      meshMask: createProgram(gl, MESH_VS, XF_MASK_FS),
       lift: createProgram(gl, FULL_VS, LIFT_FS),
       over: createProgram(gl, FULL_VS, OVER_FS),
+      grid: createGrid(gl, MESH_CELLS),
     };
   }
   return programs;
 }
 
+/** A unit square cut into n × n cells, as triangles. */
+function createGrid(gl: WebGL2RenderingContext, n: number): WebGLVertexArrayObject {
+  const v = new Float32Array(n * n * 12);
+  let k = 0;
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const x0 = i / n;
+      const y0 = j / n;
+      const x1 = (i + 1) / n;
+      const y1 = (j + 1) / n;
+      for (const c of [x0, y0, x1, y0, x0, y1, x1, y0, x1, y1, x0, y1]) v[k++] = c;
+    }
+  const vao = gl.createVertexArray()!;
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.bindVertexArray(null);
+  return vao;
+}
+
+/** How the floating pixels are placed: a transform, or a warp of their box. */
+export type Placement = { xf: Xf } | { net: Net; box: Rect };
+
+/** The box a source tile at `r` lands in. */
+function landing(pl: Placement, r: { x: number; y: number }): Rect {
+  if ("net" in pl) {
+    const b = pl.box;
+    return patchBounds(pl.net, (r.x - b.x) / b.w, (r.y - b.y) / b.h, (r.x + T - b.x) / b.w, (r.y + T - b.y) / b.h, 2);
+  }
+  const m = pl.xf;
+  const pts = [applyXf(m, r.x, r.y), applyXf(m, r.x + T, r.y), applyXf(m, r.x, r.y + T), applyXf(m, r.x + T, r.y + T)];
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+}
+
+/** Uses `pl`'s program (`mask` for selections) and sets what's common: the transform or patch, scaled by `z` and moved by (ox, oy). */
+function usePlacement(pl: Placement, mask: boolean, z = 1, ox = 0, oy = 0): Program {
+  const { gl, quad } = getGpu();
+  const P = progs();
+  const p = "net" in pl ? (mask ? P.meshMask : P.mesh) : mask ? P.xfMask : P.xf;
+  gl.useProgram(p.program);
+  gl.bindVertexArray("net" in pl ? P.grid : quad);
+  if ("net" in pl) {
+    gl.uniform2fv(p.u.u_net, new Float32Array(pl.net.flatMap(([x, y]) => [z * x + ox, z * y + oy])));
+    gl.uniform4f(p.u.u_box, pl.box.x, pl.box.y, pl.box.w, pl.box.h);
+  } else gl.uniformMatrix3fv(p.u.u_m, false, glMat3(pl.xf, z, ox, oy));
+  return p;
+}
+
+/** Draws one source tile with the program `usePlacement` set up. */
+function drawPiece(pl: Placement) {
+  const { gl } = getGpu();
+  if ("net" in pl) gl.drawArrays(gl.TRIANGLES, 0, MESH_CELLS * MESH_CELLS * 6);
+  else gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
 const A = T + 2;
 
 /** Which target tiles each source tile (by key, with its corner in image pixels) lands on through `m`, as target → sources. */
-function targetsOf(doc: Doc, sources: Iterable<[number, { x: number; y: number }]>, m: Xf): Map<number, number[]> {
+function targetsOf(doc: Doc, sources: Iterable<[number, { x: number; y: number }]>, pl: Placement): Map<number, number[]> {
   const out = new Map<number, number[]>();
   for (const [idx, r] of sources) {
-    const pts = [applyXf(m, r.x, r.y), applyXf(m, r.x + T, r.y), applyXf(m, r.x, r.y + T), applyXf(m, r.x + T, r.y + T)];
-    const xs = pts.map((p) => p[0]);
-    const ys = pts.map((p) => p[1]);
+    const l = landing(pl, r);
     // A pixel of slack: smooth sampling reaches half a pixel past the edge.
-    const c0 = Math.max(0, Math.floor((Math.min(...xs) - 1) / T));
-    const c1 = Math.min(doc.cols - 1, Math.floor((Math.max(...xs) + 1) / T));
-    const r0 = Math.max(0, Math.floor((Math.min(...ys) - 1) / T));
-    const r1 = Math.min(doc.rows - 1, Math.floor((Math.max(...ys) + 1) / T));
+    const c0 = Math.max(0, Math.floor((l.x - 1) / T));
+    const c1 = Math.min(doc.cols - 1, Math.floor((l.x + l.w + 1) / T));
+    const r0 = Math.max(0, Math.floor((l.y - 1) / T));
+    const r1 = Math.min(doc.rows - 1, Math.floor((l.y + l.h + 1) / T));
     for (let rr = r0; rr <= r1; rr++)
       for (let cc = c0; cc <= c1; cc++) {
         const d = rr * doc.cols + cc;
@@ -140,9 +230,8 @@ function targetsOf(doc: Doc, sources: Iterable<[number, { x: number; y: number }
   return out;
 }
 
-function uniformsFor(u: Record<string, WebGLUniformLocation>, m: Xf) {
+function uniformsFor(u: Record<string, WebGLUniformLocation>) {
   const { gl } = getGpu();
-  gl.uniformMatrix3fv(u.u_m, false, glMat3(m));
   gl.uniform2f(u.u_target, T, T);
   gl.uniform1f(u.u_size, T);
   gl.uniform1i(u.u_tex, 0);
@@ -150,23 +239,22 @@ function uniformsFor(u: Record<string, WebGLUniformLocation>, m: Xf) {
 }
 
 /** The selection's mask moved through `m`. Null when none of it is left on the canvas. */
-export function transformSelection(doc: Doc, sel: Selection, box: Rect, m: Xf): Selection | null {
-  if (sameXf(m, IDENTITY)) return sel;
+export function transformSelection(doc: Doc, sel: Selection, box: Rect, m: Xf, net: Net | null = null): Selection | null {
+  if (!net && sameXf(m, IDENTITY)) return sel;
   const g = getGpu();
   const { gl } = g;
-  const p = progs().xfMask;
-  const exact = exactXf(m);
+  const pl: Placement = net ? { net, box } : { xf: m };
+  const p = usePlacement(pl, true);
+  const exact = !net && exactXf(m);
   const sources: number[] = [];
   sel.tiles.forEach((t, i) => t && sources.push(i));
   const out: MaskTile[] = new Array(doc.tileCount).fill(null);
-  gl.useProgram(p.program);
-  gl.bindVertexArray(g.quad);
   gl.disable(gl.BLEND);
-  uniformsFor(p.u, m);
+  uniformsFor(p.u);
   gl.uniform4f(p.u.u_uv, 0, 0, 1, 1);
   gl.activeTexture(gl.TEXTURE0);
   const filter = exact ? gl.NEAREST : gl.LINEAR;
-  for (const [d, list] of targetsOf(doc, sources.map((i) => [i, doc.tileRect(i)] as [number, Rect]), m)) {
+  for (const [d, list] of targetsOf(doc, sources.map((i) => [i, doc.tileRect(i)] as [number, Rect]), pl)) {
     const tex = takeMaskTexture();
     bindTarget(gl, tex, T, T);
     gl.clearColor(0, 0, 0, 0);
@@ -182,7 +270,7 @@ export function transformSelection(doc: Doc, sel: Selection, box: Rect, m: Xf): 
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
       }
       gl.uniform2f(p.u.u_origin, r.x, r.y);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      drawPiece(pl);
       if (t !== FULL) {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
@@ -191,7 +279,7 @@ export function transformSelection(doc: Doc, sel: Selection, box: Rect, m: Xf): 
     out[d] = tex;
   }
   gl.bindTexture(gl.TEXTURE_2D, null);
-  const moved = boundsOf(box, m);
+  const moved = net ? patchBounds(net, 0, 0, 1, 1, 1) : boundsOf(box, m);
   const inside = clipRect(doc, moved);
   if (inside.w <= 0 || inside.h <= 0) {
     for (const t of out) if (t && t !== FULL) giveMaskTexture(t);
@@ -200,6 +288,7 @@ export function transformSelection(doc: Doc, sel: Selection, box: Rect, m: Xf): 
   const result = new Selection(out, inside);
   // Its tight box, without reading it back: exact for whole-pixel moves, the box around the turned box otherwise.
   const tight = isAffine(m) && exact ? exactBox(box, m) : inside;
+  gl.bindVertexArray(null);
   knowTightBounds(result, intersectRect(tight, { x: 0, y: 0, w: doc.width, h: doc.height }));
   return result;
 }
@@ -234,6 +323,23 @@ export class Floating implements FloatingView {
   /** Where the pixels are now, from where they were lifted: either kind. */
   get xf(): Xf {
     return this.h ?? this.m;
+  }
+  /** The warp of the box, when warped: it places the pixels instead of the transform. */
+  warp: Net | null = null;
+
+  private get placement(): Placement {
+    return this.warp ? { net: this.warp, box: this.box } : { xf: this.xf };
+  }
+
+  /** Warps the pixels (and selection) by a Bézier net over the box; null goes back to the transform. */
+  setWarp(net: Net | null) {
+    for (const idx of this.targets.keys()) this.doc.dirty.add(idx);
+    this.dropCache();
+    this.warp = net;
+    this.targets = targetsOf(this.doc, this.src, this.placement);
+    for (const idx of this.targets.keys()) this.doc.dirty.add(idx);
+    this.setFilter();
+    this.doc.selectionRev++;
   }
   /** The lifted pixels, by tile, each (T+2)² with its apron, and where it sat; empty when only the selection moves. */
   private src = new Map<number, { tex: WebGLTexture; x: number; y: number }>();
@@ -370,7 +476,7 @@ export class Floating implements FloatingView {
       this.src.set(this.src.size, { tex, ...origin(c, r) });
     }
     gl.bindTexture(gl.TEXTURE_2D, null);
-    this.targets = targetsOf(this.doc, this.src, this.m);
+    this.targets = targetsOf(this.doc, this.src, this.placement);
     this.setFilter();
   }
 
@@ -447,7 +553,7 @@ export class Floating implements FloatingView {
   /** Whole-pixel transforms sample the nearest pixel (exact); others blend, and shrinking reads the mipmaps. */
   private setFilter() {
     const { gl } = getGpu();
-    const f = exactXf(this.xf) ? gl.NEAREST : gl.LINEAR;
+    const f = !this.warp && exactXf(this.xf) ? gl.NEAREST : gl.LINEAR;
     if (f === this.filter) return;
     this.filter = f;
     for (const { tex } of this.src.values()) {
@@ -484,20 +590,18 @@ export class Floating implements FloatingView {
     if (!this.direct || !v || !this.src.size) return;
     const g = getGpu();
     const { gl } = g;
-    const p = progs().xf;
     const z = v.zoom;
     const ox = Math.round(v.x);
     const oy = Math.round(v.y);
     bindFrame(gl, width, height);
-    gl.useProgram(p.program);
-    gl.bindVertexArray(g.quad);
+    const pl = this.placement;
+    const p = usePlacement(pl, false, z, ox, oy);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.SCISSOR_TEST);
     const cw = this.doc.width * z;
     const ch = this.doc.height * z;
     gl.scissor(ox, height - Math.round(oy + ch), Math.round(cw), Math.round(ch));
-    gl.uniformMatrix3fv(p.u.u_m, false, glMat3(this.xf, z, ox, oy));
     gl.uniform2f(p.u.u_target, width, height);
     gl.uniform2f(p.u.u_offset, 0, 0);
     gl.uniform1f(p.u.u_size, T);
@@ -508,23 +612,25 @@ export class Floating implements FloatingView {
     for (const { tex, x, y } of this.src.values()) {
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.uniform2f(p.u.u_origin, x, y);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      drawPiece(pl);
     }
     gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.bindVertexArray(null);
     gl.disable(gl.SCISSOR_TEST);
     gl.disable(gl.BLEND);
   }
 
   /** Moves the floating pixels (and selection) to `m`, from where they were lifted: affine or with perspective. */
   setTransform(m: Xf) {
-    if (sameXf(m, this.xf)) return;
+    if (!this.warp && sameXf(m, this.xf)) return;
+    this.warp = null;
     for (const idx of this.targets.keys()) this.doc.dirty.add(idx);
     this.dropCache();
     if (isAffine(m)) {
       this.m = m;
       this.h = null;
     } else this.h = m;
-    this.targets = targetsOf(this.doc, this.src, m);
+    this.targets = targetsOf(this.doc, this.src, this.placement);
     for (const idx of this.targets.keys()) this.doc.dirty.add(idx);
     this.setFilter();
     this.doc.selectionRev++;
@@ -551,15 +657,15 @@ export class Floating implements FloatingView {
     }
     const g = getGpu();
     const { gl } = g;
-    const p = progs().xf;
     const tex = takeTileTexture();
     bindTarget(gl, tex, T, T);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.useProgram(p.program);
-    gl.bindVertexArray(g.quad);
+    const pl = this.placement;
+    const p = usePlacement(pl, false);
+    // Overlapping folds of a warp: the later piece on top, as drawn.
     gl.disable(gl.BLEND);
-    uniformsFor(p.u, this.xf);
+    uniformsFor(p.u);
     gl.uniform4f(p.u.u_uv, 1 / A, 1 / A, T / A, T / A);
     gl.uniform2f(p.u.u_offset, (idx % this.doc.cols) * T, Math.floor(idx / this.doc.cols) * T);
     gl.activeTexture(gl.TEXTURE0);
@@ -567,9 +673,10 @@ export class Floating implements FloatingView {
       const s = this.src.get(key)!;
       gl.bindTexture(gl.TEXTURE_2D, s.tex);
       gl.uniform2f(p.u.u_origin, s.x, s.y);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      drawPiece(pl);
     }
     gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.bindVertexArray(null);
     this.cache.set(idx, tex);
     return tex;
   }
@@ -578,7 +685,8 @@ export class Floating implements FloatingView {
   put(label: string, icon = "move") {
     const doc = this.doc;
     const m = this.xf;
-    const unchanged = sameXf(m, IDENTITY);
+    const net = this.warp;
+    const unchanged = !net && sameXf(m, IDENTITY);
     const steps: Step[] = [];
     const layer = this.pixels ? doc.layer(this.layerId) : null;
     if (this.pixels && (!layer || (unchanged && !this.pasted))) {
@@ -593,7 +701,8 @@ export class Floating implements FloatingView {
       this.hole = null;
       const changes = new Map<number, Tile | null>();
       // Turned or scaled, they're resampled properly now (the screen showed a quick blend).
-      const fine = exactXf(m) ? null : this.resampled();
+      // Warped, the mesh drew them from their mipmaps: that's what goes down.
+      const fine = net || exactXf(m) ? null : this.resampled();
       for (const idx of this.targets.keys()) {
         const top = fine ? (fine[idx]?.tex() ?? null) : this.render(idx);
         if (!top) continue;
@@ -604,12 +713,12 @@ export class Floating implements FloatingView {
       // A whole layer takes its linked mask along (selected pixels leave it where it is).
       const mask = layer.mask;
       if (!this.selection && !this.pasted && mask?.linked) {
-        const tiles = transformTiles(doc, maskLayer(layer), m, doc.cols, doc.rows);
+        const tiles = net ? this.warpedTiles(maskLayer(layer), net) : transformTiles(doc, maskLayer(layer), m, doc.cols, doc.rows);
         steps.push(maskChange(doc, layer, { ...mask, tiles, rev: mask.rev + 1 }, label, icon));
       }
     }
     const before = this.selBefore;
-    const after = this.selection ? transformSelection(doc, this.selection, this.box, m) : null;
+    const after = this.selection ? transformSelection(doc, this.selection, this.box, m, net) : null;
     if (before !== after) {
       before?.retain();
       after?.retain();
@@ -627,6 +736,38 @@ export class Floating implements FloatingView {
     }
     this.finish();
     if (steps.length) commit(doc, steps.length === 1 ? { ...steps[0], label, icon } : combine(label, icon, steps));
+  }
+
+  /** A layer's own tiles (no apron) through the warp, such as its mask. */
+  private warpedTiles(layer: Layer, net: Net): (Tile | null)[] {
+    const doc = this.doc;
+    const { gl } = getGpu();
+    const pl: Placement = { net, box: this.box };
+    const sources: [number, Rect][] = [];
+    layer.tiles.forEach((t, i) => t && sources.push([i, doc.tileRect(i)]));
+    const out: (Tile | null)[] = new Array(doc.tileCount).fill(null);
+    const p = usePlacement(pl, false);
+    gl.disable(gl.BLEND);
+    uniformsFor(p.u);
+    gl.uniform4f(p.u.u_uv, 0, 0, 1, 1);
+    gl.activeTexture(gl.TEXTURE0);
+    for (const [d, list] of targetsOf(doc, sources, pl)) {
+      const tex = takeTileTexture();
+      bindTarget(gl, tex, T, T);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.uniform2f(p.u.u_offset, (d % doc.cols) * T, Math.floor(d / doc.cols) * T);
+      for (const s of list) {
+        const r = doc.tileRect(s);
+        gl.bindTexture(gl.TEXTURE_2D, layer.tiles[s]!.tex());
+        gl.uniform2f(p.u.u_origin, r.x, r.y);
+        drawPiece(pl);
+      }
+      out[d] = new Tile(tex).retain();
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.bindVertexArray(null);
+    return out;
   }
 
   /** How the pixels are resampled when put down turned or scaled. */

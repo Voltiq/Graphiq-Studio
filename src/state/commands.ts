@@ -23,6 +23,7 @@ import { swapColors } from "../components/ColorPicker";
 import { canStyle, styleCommands } from "./style";
 import { resizeCommands } from "./resize";
 import { freeTransform } from "./transform";
+import { warpCommand } from "./warp";
 import { EFFECT_ICONS, EFFECT_KINDS, EFFECT_NAMES } from "../engine/effects";
 
 export interface Command {
@@ -214,6 +215,7 @@ function commandList(): Command[] {
     { id: "layer.mergeDown", label: t("Merge layer down / merge group"), icon: "merge", keys: ["Ctrl+M"], enabled: hasLayerBelow, run: layerCommands.mergeDown },
     { id: "layer.toggle", label: t("Show or hide layer"), icon: "eye", keys: ["Ctrl+,"], enabled: hasDoc, run: layerCommands.toggleVisible },
     { id: "layer.flipH", label: t("Flip layer horizontal"), icon: "flip-horizontal-2", enabled: hasDoc, run: layerCommands.flipH },
+    { id: "edit.warp", label: t("Warp"), icon: "waves", enabled: hasDoc, run: () => warpCommand(activeDoc()) },
     { id: "edit.freeTransform", label: t("Free transform"), icon: "scaling", keys: ["Ctrl+T"], enabled: hasDoc, run: () => freeTransform(activeDoc()) },
     { id: "layer.rotateZoom", label: t("Rotate / zoom layer…"), icon: "rotate-cw-square", keys: ["Ctrl+Shift+Z"], enabled: hasDoc, run: resizeCommands.rotateZoom },
     { id: "layer.flipV", label: t("Flip layer vertical"), icon: "flip-vertical-2", enabled: hasDoc, run: layerCommands.flipV },
@@ -324,7 +326,7 @@ export type MenuEntry = string | { label: string; icon: string; items: MenuEntry
 /** The menu bar: each menu lists command ids, "-" is a separator. */
 export const MENUS: { id: string; label: string; items: MenuEntry[] }[] = [
   { id: "file", label: "File", items: ["file.new", "file.open", "-", "file.export", "file.exportAs", "-", "file.close", "file.quit"] },
-  { id: "edit", label: "Edit", items: ["edit.undo", "edit.redo", "-", "edit.cut", "edit.copy", "edit.copyMerged", "edit.paste", "edit.pasteLayer", "edit.pasteImage", "-", "edit.erase", "edit.fill", "-", "edit.freeTransform", "-", "path.fill", "path.stroke", "-", "edit.defineTip", "-", "color.swap", "-", "edit.settings"] },
+  { id: "edit", label: "Edit", items: ["edit.undo", "edit.redo", "-", "edit.cut", "edit.copy", "edit.copyMerged", "edit.paste", "edit.pasteLayer", "edit.pasteImage", "-", "edit.erase", "edit.fill", "-", "edit.freeTransform", "edit.warp", "-", "path.fill", "path.stroke", "-", "edit.defineTip", "-", "color.swap", "-", "edit.settings"] },
   {
     id: "select",
     label: "Select",

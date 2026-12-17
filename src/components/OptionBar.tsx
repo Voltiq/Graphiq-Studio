@@ -353,7 +353,9 @@ export function OptionBar() {
             </>
           )}
           <span className="opt-hint">
-            {a.tool === "move-pixels"
+            {a.transformMode === "warp"
+              ? t("Drag the net's points, or the picture itself: the points nearby follow.")
+              : a.tool === "move-pixels"
               ? doc?.floating
                 ? t("Shift keeps the ratio or steps by 15°; Alt works from the centre.")
                 : t("Drag to move, a handle to scale, outside the box to rotate. Shift keeps the ratio or steps by 15°, Ctrl+drag moves a copy.")
