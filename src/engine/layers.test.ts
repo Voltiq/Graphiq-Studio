@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addLayer, deleteLayer, Doc, groupLayers, moveLayerTo, newGroup, newLayer, setLayerProps, spliceLayers, ungroupLayers, type Layer } from "./document";
+import { addLayer, clipBase, deleteLayer, Doc, groupLayers, moveLayerTo, newGroup, newLayer, setLayerProps, spliceLayers, ungroupLayers, type Layer } from "./document";
 
 /** A document with layers named a, b, c… (bottom first), no pixels. */
 function docWith(...names: string[]): { doc: Doc; l: Record<string, Layer> } {
@@ -101,5 +101,26 @@ describe("layer groups", () => {
     expect(doc.shows(l.b)).toBe(true);
     setLayerProps(doc, g, { visible: false });
     expect(doc.shows(l.b)).toBe(false);
+  });
+});
+
+describe("clipping masks", () => {
+  it("clips a run of layers to the first unclipped one below", () => {
+    const { doc, l } = docWith("a", "b", "c", "d");
+    setLayerProps(doc, l.c, { clip: true });
+    setLayerProps(doc, l.d, { clip: true });
+    expect(clipBase(doc.layers, 2)).toBe(l.b);
+    expect(clipBase(doc.layers, 3)).toBe(l.b);
+    expect(clipBase(doc.layers, 1)).toBeUndefined();
+    doc.history.undo();
+    expect(clipBase(doc.layers, 3)).toBeUndefined();
+  });
+
+  it("has nothing to clip to at the bottom", () => {
+    const { doc, l } = docWith("a", "b");
+    l.a.clip = true;
+    l.b.clip = true;
+    expect(clipBase(doc.layers, 0)).toBeUndefined();
+    expect(clipBase(doc.layers, 1)).toBeUndefined();
   });
 });

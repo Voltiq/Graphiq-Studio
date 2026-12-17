@@ -45,6 +45,18 @@ export interface Layer {
   mask?: LayerMask;
   /** A vector mask: the layer shows inside one of the document's paths. */
   vmask?: VectorMask;
+  /** Clipped to the layer below (a clipping mask): shows only where that layer has pixels. */
+  clip?: boolean;
+}
+
+/**
+ * The layer `list[i]` is clipped to, or undefined when it isn't clipped (or
+ * has nothing below to clip to): the first unclipped layer under it.
+ */
+export function clipBase(list: Layer[], i: number): Layer | undefined {
+  if (!list[i]?.clip) return undefined;
+  for (let j = i - 1; j >= 0; j--) if (!list[j].clip) return list[j];
+  return undefined;
 }
 
 export interface LayerMask {
@@ -372,8 +384,20 @@ export class Doc {
 
   /** Marks the tiles where a layer (or a group's layers) has pixels: all a change to its opacity or mode can affect. */
   markLayerDirty(layer: Layer) {
-    layer.tiles.forEach((t, i) => t && this.dirty.add(i));
-    layer.children?.forEach((c) => this.markLayerDirty(c));
+    const mark = (l: Layer) => {
+      l.tiles.forEach((t, i) => t && this.dirty.add(i));
+      l.children?.forEach(mark);
+    };
+    mark(layer);
+    if (layer.id < 0) return;
+    // Layers clipped to it show where it has pixels: when it goes, comes or changes order, they change too.
+    const list = this.siblingsOf(layer);
+    const at = list.indexOf(layer);
+    if (at < 0) {
+      if (this.allLayers.some((l) => l.clip)) this.markAllDirty();
+      return;
+    }
+    for (let i = at + 1; list[i]?.clip; i++) mark(list[i]);
   }
 
   touch() {
@@ -704,7 +728,7 @@ export function spliceLayers(doc: Doc, list: Layer[], index: number, count: numb
   });
 }
 
-export type LayerProps = Partial<Pick<Layer, "name" | "visible" | "opacity" | "blend" | "passThrough" | "lock" | "label">>;
+export type LayerProps = Partial<Pick<Layer, "name" | "visible" | "opacity" | "blend" | "passThrough" | "lock" | "label" | "clip">>;
 
 /**
  * Changes a layer's properties. With `merge`, the change joins the previous

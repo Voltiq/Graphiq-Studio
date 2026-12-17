@@ -12,7 +12,7 @@ import { BLEND_INDEX } from "./blend";
 import { bindFrame, getGpu, giveMaskTexture, giveTileTexture, presentFrame, T, takeMaskTexture, takeTileTexture } from "./context";
 import { DAB_STRIDE } from "./dynamics";
 import { tipImage } from "./tips";
-import { onFreeComposite, type Doc, type Layer, type Stroke } from "./document";
+import { clipBase, onFreeComposite, type Doc, type Layer, type Stroke } from "./document";
 import { bindTarget, createTexture, deleteTexture } from "./gl";
 import { drawSelection, FULL, maskFromShape, type MaskTile, type Selection } from "./selection";
 import { isEmptyPath, pathBounds, toPath2D, type VectorPath } from "./paths";
@@ -73,6 +73,8 @@ interface Pass {
   vmask?: MaskTile;
   /** Draws the mask in grey instead. */
   showMask?: boolean;
+  /** Clipped to what's below (the base of a clipping mask, alone in the backdrop). */
+  clip?: boolean;
 }
 
 /** Binds the composite program and what stays the same for every pass of tile `idx`. */
@@ -137,6 +139,7 @@ function drawPass(back: WebGLTexture | null, pass: Pass, to: WebGLTexture) {
   gl.uniform1f(u.u_opacity, pass.opacity);
   gl.uniform1i(u.u_mode, pass.mode);
   gl.uniform1i(u.u_lerp, pass.lerp ? 1 : 0);
+  gl.uniform1i(u.u_clip, pass.clip ? 1 : 0);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 
@@ -296,12 +299,80 @@ function leafWithMasks(c: Composer, l: Layer): Pass {
  * when given, else into a temporary texture; the result is returned. `back` is the caller's: it's
  * never given back here, but textures made along the way are.
  */
-function composeList(c: Composer, list: Layer[], back: WebGLTexture | null, out: WebGLTexture | null): WebGLTexture | null {
-  const items = list.filter((l) => shows(c, l));
+/** A layer's own look for this tile (a group's layers composed on their own) as a pass, its masks on. */
+function isolatedPass(c: Composer, l: Layer, temps: WebGLTexture[]): Pass {
+  let pass: Pass;
+  if (l.children) {
+    const inner = composeList(c, l.children, null, null);
+    temps.push(inner);
+    pass = { tile: null, srcTex: inner, opacity: l.opacity, mode: BLEND_INDEX[l.blend] };
+    maskInto(c, l, pass);
+  } else pass = leafWithMasks(c, l);
+  return pass;
+}
+
+/**
+ * A clipping group for this tile: the base at full strength, each clipped
+ * layer blended over it inside the base's coverage, then the whole drawn as
+ * the base (its opacity and blend mode), like Photoshop's "blend clipped
+ * layers as group".
+ */
+function composeClipped(c: Composer, base: Layer, clipped: Layer[], back: WebGLTexture | null, to: WebGLTexture) {
+  const temps: WebGLTexture[] = [];
+  const basePass = isolatedPass(c, base, temps);
+  basePass.opacity = 1;
+  basePass.mode = 0;
+  let cur = takeTileTexture();
+  drawPass(null, basePass, cur);
+  c.passes++;
+  for (const k of clipped) {
+    const pass = isolatedPass(c, k, temps);
+    pass.clip = true;
+    const next = takeTileTexture();
+    drawPass(cur, pass, next);
+    c.passes++;
+    giveTileTexture(cur);
+    cur = next;
+  }
+  const asBase = c.base === base;
+  drawPass(back, { tile: null, srcTex: cur, opacity: asBase ? 1 : base.opacity, mode: asBase ? 0 : BLEND_INDEX[base.blend] }, to);
+  c.passes++;
+  giveTileTexture(cur);
+  for (const t of temps) giveTileTexture(t);
+}
+
+/** The layers of `list` that show here, each with the layers clipped to it that show. */
+function clipUnits(c: Composer, list: Layer[]): { layer: Layer; clipped: Layer[] }[] {
+  const units: { layer: Layer; clipped: Layer[]; on: boolean }[] = [];
+  list.forEach((l, i) => {
+    const base = clipBase(list, i);
+    const unit = base && units.length && units[units.length - 1].layer === base ? units[units.length - 1] : undefined;
+    if (base && unit) {
+      if (unit.on && shows(c, l)) unit.clipped.push(l);
+    } else if (base) {
+      // Its base doesn't show here, so neither does it.
+    } else units.push({ layer: l, clipped: [], on: shows(c, l) });
+  });
+  return units.filter((u) => u.on);
+}
+
+/**
+ * Composes `list` over `back` into `out`, or into a new texture it returns
+ * when `out` is null (never `back` itself, which the caller still owns).
+ */
+function composeList(c: Composer, list: Layer[], back: WebGLTexture | null, out: WebGLTexture | null): WebGLTexture {
+  const units = clipUnits(c, list);
+  if (!units.length) {
+    // Nothing shows (layers clipped to a base that doesn't): the backdrop as it was.
+    const to = out ?? takeTileTexture();
+    drawPass(back, { tile: null, srcTex: null, opacity: 0, mode: 0 }, to);
+    return to;
+  }
   let cur = back;
-  items.forEach((l, i) => {
-    const to = out && i === items.length - 1 ? out : takeTileTexture();
-    if (!l.children) {
+  units.forEach(({ layer: l, clipped }, i) => {
+    const to = out && i === units.length - 1 ? out : takeTileTexture();
+    if (clipped.length) composeClipped(c, l, clipped, cur, to);
+    else if (!l.children) {
       drawPass(cur, leafWithMasks(c, l), to);
       c.passes++;
     } else if (l.passThrough && l.opacity >= 1 && c.base !== l && !hasMask(c, l)) {
@@ -309,7 +380,7 @@ function composeList(c: Composer, list: Layer[], back: WebGLTexture | null, out:
       composeList(c, l.children, cur, to);
     } else if (l.passThrough && c.base !== l) {
       // Faded (or masked) as a whole, back towards what was below.
-      const inner = composeList(c, l.children, cur, null)!;
+      const inner = composeList(c, l.children, cur, null);
       const pass: Pass = { tile: null, srcTex: inner, opacity: l.opacity, mode: 0, lerp: true };
       maskInto(c, l, pass);
       drawPass(cur, pass, to);
@@ -317,7 +388,7 @@ function composeList(c: Composer, list: Layer[], back: WebGLTexture | null, out:
       c.passes++;
     } else {
       // Its layers are drawn on their own, and the result blends in like one layer.
-      const inner = composeList(c, l.children, null, null)!;
+      const inner = composeList(c, l.children, null, null);
       const base = c.base === l;
       const pass: Pass = { tile: null, srcTex: inner, opacity: base ? 1 : l.opacity, mode: base ? 0 : BLEND_INDEX[l.blend] };
       maskInto(c, l, pass);
@@ -328,7 +399,7 @@ function composeList(c: Composer, list: Layer[], back: WebGLTexture | null, out:
     if (cur && cur !== back) giveTileTexture(cur);
     cur = to;
   });
-  return cur;
+  return cur!;
 }
 
 /** Composites `list` for tile `idx` into `target`; false when nothing in it shows there. */

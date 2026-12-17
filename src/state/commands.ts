@@ -189,6 +189,7 @@ function commandList(): Command[] {
     { id: "layer.newGroup", label: t("New group"), icon: "folder-plus", enabled: hasDoc, run: layerCommands.addGroup },
     { id: "layer.group", label: t("Group layers"), icon: "folder", enabled: hasDoc, run: layerCommands.group },
     { id: "layer.ungroup", label: t("Ungroup layers"), icon: "folder-open", enabled: isGroup, run: layerCommands.ungroup },
+    { id: "layer.clip", label: t("Clipping mask"), icon: "corner-left-down", keys: ["Ctrl+Alt+G"], checked: () => !!activeDoc()?.active?.clip, enabled: () => !!activeDoc()?.active, run: layerCommands.clip },
     { id: "mask.add", label: t("Add mask"), icon: "square-dashed", enabled: () => !!activeDoc()?.active && !hasMask(), run: () => maskCommands.add(false) },
     { id: "mask.addHide", label: t("Add mask that hides"), enabled: () => !!activeDoc()?.active && !hasMask(), run: () => maskCommands.add(true) },
     { id: "mask.edit", label: t("Paint on the mask"), checked: () => !!activeDoc()?.maskEditing, enabled: hasMask, run: () => maskCommands.edit(!activeDoc()?.maskEditing) },
@@ -298,7 +299,7 @@ export const MENUS: { id: string; label: string; items: MenuEntry[] }[] = [
   {
     id: "layers",
     label: "Layers",
-    items: ["layer.new", "layer.duplicate", "layer.delete", "layer.mergeDown", "-", "layer.newGroup", "layer.group", "layer.ungroup", "-", { label: "Layer mask", icon: "square-dashed", items: ["mask.add", "mask.addHide", "-", "mask.edit", "mask.view", "-", "mask.toggle", "mask.invert", "mask.link", "-", "mask.apply", "mask.delete"] }, { label: "Vector mask", icon: "pen-tool", items: ["mask.addVector", "mask.toggleVector", "mask.deleteVector"] }, "-", "layer.toggle", "layer.flipH", "layer.flipV", "-", "layer.up", "layer.down", "-", "layer.properties"],
+    items: ["layer.new", "layer.duplicate", "layer.delete", "layer.mergeDown", "-", "layer.newGroup", "layer.group", "layer.ungroup", "-", "layer.clip", { label: "Layer mask", icon: "square-dashed", items: ["mask.add", "mask.addHide", "-", "mask.edit", "mask.view", "-", "mask.toggle", "mask.invert", "mask.link", "-", "mask.apply", "mask.delete"] }, { label: "Vector mask", icon: "pen-tool", items: ["mask.addVector", "mask.toggleVector", "mask.deleteVector"] }, "-", "layer.toggle", "layer.flipH", "layer.flipV", "-", "layer.up", "layer.down", "-", "layer.properties"],
   },
   { id: "help", label: "Help", items: ["help.shortcuts", "help.updates", "-", "help.about"] },
 ];

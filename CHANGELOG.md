@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.2 — 2026-12-17
+
+Clipping masks.
+
+### Added
+- **Clipping masks** (`Ctrl+Alt+G`, Layers ▸ Clipping mask, or a layer's right-click menu): a layer clipped
+  to the one below shows only where that layer has pixels. Several layers in a row can clip to the same
+  base. Clipped layers are indented with an arrow, and the base's name is underlined.
+- Clipped layers keep their own opacity, blend mode and masks, which blend with the base only. The base's
+  opacity and blend mode apply to the whole clipped stack, and hiding the base hides it too. Groups can
+  clip and be clipped to.
+- `Ctrl+Alt+G` on a clipped layer releases it. Layers clipped above it then clip to it instead.
+
 ## 0.6.1 — 2026-12-17
 
 Layer masks and vector masks.

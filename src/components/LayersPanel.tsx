@@ -6,6 +6,7 @@ import {
   EyeOff,
   Folder,
   FolderOpen,
+  CornerLeftDown,
   FolderPlus,
   Link2,
   Link2Off,
@@ -23,7 +24,7 @@ import {
   Type,
 } from "lucide-react";
 import { BLEND_NAMES } from "../engine/blend";
-import { LABEL_COLORS, maskLayer, moveLayerTo, sealLastStep, setActive, setLayerProps, type Doc, type Layer, type LayerLock, type Place } from "../engine/document";
+import { clipBase, LABEL_COLORS, maskLayer, moveLayerTo, sealLastStep, setActive, setLayerProps, type Doc, type Layer, type LayerLock, type Place } from "../engine/document";
 import { svgPath } from "../engine/paths";
 import { t } from "../lib/i18n";
 import { cx } from "../lib/utils";
@@ -144,6 +145,13 @@ export function LayersPanel({ doc }: { doc: Doc }) {
         ...(layer.children ? [{ label: t("Ungroup layers"), icon: FolderOpen, onSelect: layerCommands.ungroup }] : []),
         { label: layer.children ? t("Merge group") : t("Merge layer down"), icon: Merge, shortcut: "Ctrl+M", onSelect: layerCommands.mergeDown },
         { type: "separator" },
+        {
+          label: layer.clip ? t("Release clipping mask") : t("Create clipping mask"),
+          icon: CornerLeftDown,
+          shortcut: "Ctrl+Alt+G",
+          disabled: !layer.clip && doc.siblingsOf(layer).indexOf(layer) === 0,
+          onSelect: layerCommands.clip,
+        },
         ...(layer.mask
           ? [
               { label: layer.mask.enabled ? t("Turn mask off") : t("Turn mask on"), onSelect: maskCommands.toggle },
@@ -379,6 +387,11 @@ function LayerRow({
 }) {
   const group = !!layer.children;
   const locked = !!(layer.lock?.all || layer.lock?.pixels || layer.lock?.position);
+  const list = doc.siblingsOf(layer);
+  const at = list.indexOf(layer);
+  const clipped = !!clipBase(list, at);
+  // The base of a clipping mask: the layer above it is clipped to it.
+  const clipFoot = !layer.clip && !!list[at + 1]?.clip;
   return (
     <div
       className={cx(
@@ -392,8 +405,10 @@ function LayerRow({
         drop === "into" && "drop-into",
         lifted && "is-lifted",
         layer.label && `label-${layer.label}`,
+        clipped && "is-clipped",
+        clipFoot && "is-clip-base",
       )}
-      style={{ paddingLeft: `calc(var(--space-050) + ${depth} * 1rem)` }}
+      style={{ paddingLeft: `calc(var(--space-050) + ${depth} * 1rem${clipped ? " + 1rem" : ""})` }}
       role="treeitem"
       aria-level={depth + 1}
       aria-selected={selected || picked}
@@ -446,6 +461,11 @@ function LayerRow({
           <ChevronRight size={14} aria-hidden="true" />
         </button>
       ) : null}
+      {clipped && (
+        <span className="layer-clip-mark" data-tooltip={t("Clipped to the layer below (Ctrl+Alt+G to release)")}>
+          <CornerLeftDown size={13} aria-hidden="true" />
+        </span>
+      )}
       <span className={cx("layer-thumb-wrap", group && "is-folder", selected && !!layer.mask && !doc.maskEditing && "is-target")}>
         {group ? (
           layer.collapsed ? (

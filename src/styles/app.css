@@ -1227,6 +1227,26 @@ button {
   background: var(--label);
 }
 
+/* Clipping masks */
+.layer-clip-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 0.875rem;
+  margin: 0 -2px 0 -4px;
+  color: var(--text-3);
+}
+
+.layer-row.is-selected .layer-clip-mark {
+  color: var(--accent-text);
+}
+
+.layer-row.is-clip-base .layer-name {
+  text-decoration: underline;
+  text-decoration-color: var(--text-3);
+  text-underline-offset: 3px;
+}
+
 /* Masks */
 .layer-link {
   display: grid;

@@ -251,13 +251,17 @@ layer is copied for the preview; letting go makes the step in 0.29–0.37 s. A p
 ## v0.6 — Non-destructive editing
 - [x] Layer groups (nesting, pass-through), lock pixels / position / all, colour labels
 - [x] Layer masks (paint black / white, `Alt+click` to view, link / unlink), vector masks
-- [ ] Clipping masks (`Ctrl+Alt+G`)
+- [x] Clipping masks (`Ctrl+Alt+G`)
 - [ ] Adjustment layers for every adjustment, editable at any time
 - [ ] Live filters (smart filters) with their own masks and blend modes, re-editable
 - [ ] Fill layers: solid colour, gradient, pattern
 - [ ] Layer effects: drop shadow, inner shadow, outer / inner glow, stroke, bevel, colour / gradient overlay
 - [ ] **Edit stack**: one panel that lists every non-destructive step on a layer in order, with on / off,
       reorder, and a solo view of each step
+
+**Measured for v0.6.2** (8000 × 6000, test build, real input): painting a clipped layer with a 600 px brush
+keeps frames at 7 ms (median; p95 8), the same as painting its base. Clipping or releasing redraws in one
+frame of under 0.04 s.
 
 **Measured for v0.6.1** (8000 × 6000, test build, real input): painting a masked layer, painting its mask
 and painting a layer without one all keep frames at 7 ms (median; p95 8). Turning a mask off redraws the

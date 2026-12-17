@@ -319,6 +319,17 @@ export const layerCommands = {
       if (!layers.length) return;
       groupLayers(doc, layers, newGroup(doc, nextGroupName(doc)), t("Group layers"));
     }),
+  /** Clips the active layer to the one below it (a clipping mask), or releases it. */
+  clip: () =>
+    withDoc((doc, layer) => {
+      if (!canChange(doc, layer, "all")) return;
+      const list = doc.siblingsOf(layer);
+      const i = list.indexOf(layer);
+      if (!layer.clip && i === 0) return void toast({ kind: "info", title: t("Nothing below to clip to"), description: t("A clipping mask shows a layer only where the layer under it has pixels.") });
+      setLayerProps(doc, layer, { clip: !layer.clip }, layer.clip ? t("Release clipping mask") : t("Create clipping mask"));
+      // Layers clipped above it now clip to a different base.
+      doc.markAllDirty();
+    }),
   ungroup: () =>
     withDoc((doc, layer) => {
       if (!layer.children) return void toast({ kind: "info", title: t("Pick a group to ungroup") });

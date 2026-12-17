@@ -162,6 +162,7 @@ uniform bool u_strokeWet;
 uniform float u_opacity;
 uniform int u_mode;
 uniform bool u_lerp;
+uniform bool u_clip;
 uniform vec2 u_origin;
 uniform sampler2D u_float;
 uniform bool u_hasFloat;
@@ -207,7 +208,12 @@ void main() {
   }
   // A pass-through group's opacity: its layers already blended into the backdrop.
   if (u_lerp) o = mix(back, src, u_opacity * m);
-  else o = composite(back, src * (u_opacity * m), u_mode, u_origin + v_px);
+  else if (u_clip) {
+    // Clipped: blended over the base as if it were opaque, then cut to the base's own coverage.
+    float ab = back.a;
+    vec4 opaque = ab > 0.0 ? vec4(back.rgb / ab, 1.0) : vec4(0.0);
+    o = composite(opaque, src * (u_opacity * m), u_mode, u_origin + v_px) * ab;
+  } else o = composite(back, src * (u_opacity * m), u_mode, u_origin + v_px);
 }`;
 
 /** Bakes a finished stroke into a layer tile. */
