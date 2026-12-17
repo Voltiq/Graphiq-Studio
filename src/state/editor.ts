@@ -34,12 +34,16 @@ import {
   ungroupLayers,
   type Doc,
   type Layer,
+  releaseMask,
+  styleStep,
+  type LayerStyle,
 } from "../engine/document";
 import { forgetSelection } from "./select";
 import { Floating } from "../engine/floating";
 import { blankDoc, decode, docFromImage, encode, FORMAT_INFO, type ExportFormat } from "../engine/io";
 import { fillMask, filteredTiles, freeCompTexture, mergeTiles, pruneVectorMasks, transformTiles, type Affine } from "../engine/renderer";
 import { dropLiveFilters, liveFilterTiles } from "../engine/livefilters";
+import { dropEffects, effectTiles } from "../engine/effects";
 import { ADJUST, adjustTiles, defaults, type AdjustId } from "../engine/adjust";
 import { colourContext } from "./adjust";
 import type { FillKind, FillSpec } from "../engine/fills";
@@ -130,6 +134,7 @@ export async function closeDoc(doc: Doc): Promise<boolean> {
   forgetSelection(doc);
   pruneVectorMasks(doc, true);
   dropLiveFilters(doc);
+  dropEffects(doc);
   doc.dispose(freeCompTexture);
   if (app.activeDocId === doc.id) app.activeDocId = app.docs[Math.min(i, app.docs.length - 1)]?.id ?? null;
   changed();
@@ -234,6 +239,7 @@ export function afterEdit() {
     pruneVectorMasks(d);
   }
   liveFilterTiles(inUse);
+  effectTiles(inUse);
   enforceBudget(app.prefs.gpuTileBudget, inUse);
 }
 
@@ -367,17 +373,23 @@ export const layerCommands = {
       addLayer(doc, layer, doc.placeNew(), t("New fill layer"));
       openDialog({ kind: "fill", docId: doc.id, layerId: layer.id });
     }),
-  /** Turns a fill, text or shape layer into plain pixels (its masks stay). */
+  /** Turns a fill, text or shape layer into plain pixels (its masks stay, unless it has effects). */
   rasterize: () =>
     withDoc((doc, layer) => {
       const live = !!layer.filters?.length;
-      if (!layer.fill && !layer.text && !layer.shape && !live)
-        return void toast({ kind: "info", title: t("Nothing to rasterize"), description: t("Fill, text and shape layers, and layers with live filters, can be rasterized.") });
+      const styled = !!layer.style;
+      if (!layer.fill && !layer.text && !layer.shape && !live && !styled)
+        return void toast({ kind: "info", title: t("Nothing to rasterize"), description: t("Fill, text and shape layers, and layers with live filters or effects, can be rasterized.") });
       if (!canChange(doc, layer, "all")) return;
       const plain: Layer = { ...layer, mask: undefined, vmask: undefined, clip: false };
-      // Live filters are baked in as they look.
-      const tiles = layer.fill ? mergeTiles(doc, [plain], true) : live ? filteredTiles(doc, layer) : layer.tiles.map((t) => t?.retain() ?? null);
-      const flat: Layer = { ...cloneLayer(layer, layer.name), fill: undefined, text: undefined, shape: undefined, filters: undefined };
+      // Live filters are baked in as they look; effects too, with the masks that shape them.
+      const tiles = styled ? mergeTiles(doc, [layer], true) : layer.fill ? mergeTiles(doc, [plain], true) : live ? filteredTiles(doc, layer) : layer.tiles.map((t) => t?.retain() ?? null);
+      const flat: Layer = { ...cloneLayer(layer, layer.name), fill: undefined, text: undefined, shape: undefined, filters: undefined, style: undefined };
+      if (styled) {
+        releaseMask(flat.mask);
+        flat.mask = undefined;
+        flat.vmask = undefined;
+      }
       flat.tiles.forEach((t) => t?.release());
       flat.tiles = tiles;
       flat.filterMask?.tiles.forEach((t) => t?.release());
@@ -444,6 +456,13 @@ export function defaultFill(kind: FillKind): FillSpec {
 export function commitFill(doc: Doc, layer: Layer, spec: FillSpec) {
   if (JSON.stringify(spec) === JSON.stringify(layer.fill)) return;
   setFillStep(doc, layer, spec, t("Fill layer"));
+  changed();
+}
+
+/** Gives a layer the effects a Layer style dialog made, as one step. */
+export function commitStyle(doc: Doc, layer: Layer, style: LayerStyle | undefined) {
+  if (JSON.stringify(style ?? null) === JSON.stringify(layer.style ?? null)) return;
+  styleStep(doc, layer, style, t("Layer style"));
   changed();
 }
 

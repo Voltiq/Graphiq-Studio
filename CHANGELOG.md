@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.6.5 — 2026-12-17
+
+Layer effects.
+
+### Added
+- **Layer effects** (Layers ▸ Layer style, or right-click a layer ▸ Layer style…): drop shadow, inner
+  shadow, outer glow, inner glow, bevel & emboss (inner, outer, emboss, pillow), stroke (outside, inside,
+  centre), colour overlay and gradient overlay. Each has its own blend mode, opacity and settings, and
+  shows on the canvas as you change it. They work on pixel, text, shape and fill layers, follow the layer's
+  masks, and are made again when the layer changes.
+- **Fill opacity** (Blending, in the Layer style dialog) fades a layer's own pixels and leaves its effects:
+  a stroke or a shadow on its own.
+- The Layers panel lists a layer's effects under it: the eye on **Effects** hides them all, each effect's
+  eye hides it, and double-clicking opens its settings.
+- **Copy, Paste and Clear layer style** in the Layers ▸ Layer style menu and on a layer's right-click
+  menu.
+- **Rasterize layer** bakes the effects (and the masks that shape them) into the pixels. Merging down or
+  flattening keeps the look.
+
+### Notes
+- While a layer is being moved or its pixels previewed in an adjustment, its effects are left out until
+  you let go.
+- Sizes and distances go up to 250 px.
+
 ## 0.6.4 — 2026-12-17
 
 Live filters.

@@ -20,6 +20,8 @@ import { ADJUSTMENTS, ADJUST_MENU, AUTO, runAdjustment, runAuto } from "./adjust
 import { FILTER, FILTERS } from "../engine/filters";
 import { EFFECTS_MENU, filterPrefs, lastFilter, liveFilterCommands, repeatFilter, runFilter } from "./filter";
 import { swapColors } from "../components/ColorPicker";
+import { canStyle, styleCommands } from "./style";
+import { EFFECT_ICONS, EFFECT_KINDS, EFFECT_NAMES } from "../engine/effects";
 
 export interface Command {
   id: string;
@@ -34,6 +36,7 @@ export interface Command {
 }
 
 const hasDoc = () => activeDoc() !== null;
+const canStyleActive = () => canStyle(activeDoc()?.active, true);
 // Undo while typing takes the new text back, even before the first step.
 const canUndo = () => !!liveSession() || !!activeDoc()?.history.canUndo;
 const canRedo = () => !!activeDoc()?.history.canRedo;
@@ -236,7 +239,13 @@ function commandList(): Command[] {
     { id: "layer.fill.solid", label: t("New colour fill layer"), icon: "paint-bucket", enabled: hasDoc, run: () => layerCommands.addFill("solid") },
     { id: "layer.fill.gradient", label: t("New gradient fill layer"), icon: "blend", enabled: hasDoc, run: () => layerCommands.addFill("gradient") },
     { id: "layer.fill.pattern", label: t("New pattern fill layer"), icon: "grid-3x3", enabled: hasDoc, run: () => layerCommands.addFill("pattern") },
-    { id: "layer.rasterize", label: t("Rasterize layer"), enabled: () => { const l = activeDoc()?.active; return !!(l?.fill || l?.text || l?.shape || l?.filters?.length); }, run: layerCommands.rasterize },
+    { id: "layer.rasterize", label: t("Rasterize layer"), enabled: () => { const l = activeDoc()?.active; return !!(l?.fill || l?.text || l?.shape || l?.filters?.length || l?.style); }, run: layerCommands.rasterize },
+    { id: "style.open", label: t("Layer style…"), icon: "sparkles", enabled: canStyleActive, run: () => styleCommands.open() },
+    ...EFFECT_KINDS.map((k) => ({ id: `style.${k}`, label: t("{0}…", t(EFFECT_NAMES[k])), icon: EFFECT_ICONS[k], enabled: canStyleActive, run: () => styleCommands.open(k) })),
+    { id: "style.toggle", label: t("Show effects"), icon: "eye", checked: () => { const s = activeDoc()?.active?.style; return !!s && !s.hidden; }, enabled: () => !!activeDoc()?.active?.style, run: () => styleCommands.toggle() },
+    { id: "style.copy", label: t("Copy layer style"), icon: "copy", enabled: () => !!activeDoc()?.active?.style, run: () => styleCommands.copy() },
+    { id: "style.paste", label: t("Paste layer style"), icon: "clipboard-paste", enabled: () => canStyleActive() && styleCommands.hasCopy(), run: () => styleCommands.paste() },
+    { id: "style.clear", label: t("Clear layer style"), icon: "trash-2", enabled: () => !!activeDoc()?.active?.style, run: () => styleCommands.clear() },
     ...ADJUSTMENTS.map((d) => ({
       id: `layer.adjust.${d.id}`,
       label: t("New {0} layer", t(d.name)),
@@ -330,7 +339,7 @@ export const MENUS: { id: string; label: string; items: MenuEntry[] }[] = [
   {
     id: "layers",
     label: "Layers",
-    items: ["layer.new", "layer.duplicate", "layer.delete", "layer.mergeDown", "-", "layer.newGroup", "layer.group", "layer.ungroup", "-", { label: "New fill layer", icon: "paint-bucket", items: ["layer.fill.solid", "layer.fill.gradient", "layer.fill.pattern"] }, { label: "New adjustment layer", icon: "contrast", items: ADJUST_MENU.map((id) => (id === "-" ? "-" : `layer.adjust.${id}`)) }, "layer.clip", "layer.rasterize", { label: "Layer mask", icon: "square-dashed", items: ["mask.add", "mask.addHide", "-", "mask.edit", "mask.view", "-", "mask.toggle", "mask.invert", "mask.link", "-", "mask.apply", "mask.delete"] }, { label: "Vector mask", icon: "pen-tool", items: ["mask.addVector", "mask.toggleVector", "mask.deleteVector"] }, "-", "layer.toggle", "layer.flipH", "layer.flipV", "-", "layer.up", "layer.down", "-", "layer.properties"],
+    items: ["layer.new", "layer.duplicate", "layer.delete", "layer.mergeDown", "-", "layer.newGroup", "layer.group", "layer.ungroup", "-", { label: "New fill layer", icon: "paint-bucket", items: ["layer.fill.solid", "layer.fill.gradient", "layer.fill.pattern"] }, { label: "New adjustment layer", icon: "contrast", items: ADJUST_MENU.map((id) => (id === "-" ? "-" : `layer.adjust.${id}`)) }, "layer.clip", "layer.rasterize", { label: "Layer style", icon: "sparkles", items: ["style.open", "-", ...EFFECT_KINDS.map((k) => `style.${k}`), "-", "style.toggle", "style.copy", "style.paste", "style.clear"] }, { label: "Layer mask", icon: "square-dashed", items: ["mask.add", "mask.addHide", "-", "mask.edit", "mask.view", "-", "mask.toggle", "mask.invert", "mask.link", "-", "mask.apply", "mask.delete"] }, { label: "Vector mask", icon: "pen-tool", items: ["mask.addVector", "mask.toggleVector", "mask.deleteVector"] }, "-", "layer.toggle", "layer.flipH", "layer.flipV", "-", "layer.up", "layer.down", "-", "layer.properties"],
   },
   { id: "help", label: "Help", items: ["help.shortcuts", "help.updates", "-", "help.about"] },
 ];

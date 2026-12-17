@@ -1,7 +1,7 @@
 {
   "name": "graphiq-studio",
   "private": true,
-  "version": "0.6.4",
+  "version": "0.6.5",
   "description": "A professional photo editor for Windows: layers, masks, adjustments, filters and a GPU canvas, all on your PC.",
   "license": "MIT",
   "repository": "github:Voltiq/Graphiq-Studio",

@@ -59,7 +59,64 @@ export interface Layer {
   filters?: LiveFilter[];
   /** Where the live filters show (white) or not (black). */
   filterMask?: LayerMask;
+  /** Layer effects (a drop shadow, a stroke…) and the fill opacity. Replaced, never changed in place. */
+  style?: LayerStyle;
 }
+
+export type EffectKind = "dropShadow" | "innerShadow" | "outerGlow" | "innerGlow" | "stroke" | "bevel" | "colourOverlay" | "gradientOverlay";
+
+/**
+ * One layer effect. Every kind has every setting; each uses the ones it needs (a stroke has no
+ * angle). Colours are 0–255.
+ */
+export interface LayerEffect {
+  kind: EffectKind;
+  enabled: boolean;
+  blend: BlendMode;
+  /** 0–1. */
+  opacity: number;
+  colour: [number, number, number];
+  /** Degrees, 0 pointing right, counter-clockwise: where the light comes from (shadows, bevel). */
+  angle: number;
+  /** Pixels (shadows). */
+  distance: number;
+  /** 0–1: how much of the size grows the shape solid (spread) or shrinks it (choke), the rest fading. */
+  spread: number;
+  /** Pixels. */
+  size: number;
+  /** A stroke's place on the edge. */
+  position: "outside" | "inside" | "centre";
+  /** An inner glow from the edges, or from the middle out. */
+  source: "edge" | "centre";
+  /** A bevel's kind. */
+  style: "inner" | "outer" | "emboss" | "pillow";
+  /** A bevel's height, 1–10 (100 %–1000 %). */
+  depth: number;
+  /** A bevel raised (true) or sunk. */
+  up: boolean;
+  /** Pixels a bevel's shading is softened by. */
+  soften: number;
+  /** Degrees above the horizon the bevel's light is. */
+  altitude: number;
+  /** A bevel's shadow (its highlight is `colour`, `blend`, `opacity`). */
+  shadowColour: [number, number, number];
+  shadowBlend: BlendMode;
+  shadowOpacity: number;
+  /** A gradient overlay's gradient. */
+  gradient?: FillSpec;
+}
+
+export interface LayerStyle {
+  /** In the order they're listed (each kind at most once). */
+  effects: LayerEffect[];
+  /** 0–1: the layer's own pixels fade, its effects don't (Photoshop's Fill). */
+  fill: number;
+  /** Every effect hidden at once (the eye on the layer's Effects row). */
+  hidden?: boolean;
+}
+
+/** Whether the layer shows with effects or a fill opacity. */
+export const styled = (layer: Layer) => !!layer.style && !layer.style.hidden && (layer.style.fill < 1 || layer.style.effects.some((e) => e.enabled));
 
 /** A filter kept on a layer, editable at any time. */
 export interface LiveFilter {
@@ -195,7 +252,7 @@ function copyMask(m: LayerMask | undefined): LayerMask | undefined {
   return m && { ...m, tiles: m.tiles.map((t) => t?.retain() ?? null) };
 }
 
-function releaseMask(m: LayerMask | undefined) {
+export function releaseMask(m: LayerMask | undefined) {
   m?.tiles.forEach((t) => t?.release());
 }
 
@@ -470,7 +527,7 @@ export class Doc {
     const mark = (l: Layer) => {
       // An adjustment layer changes everything below it, and a fill layer covers everything.
       // Live filters reach past the layer's pixels (a blur spreads).
-      if (l.adjust || l.fill || l.filters?.length) return this.markAllDirty();
+      if (l.adjust || l.fill || l.filters?.length || l.style) return this.markAllDirty();
       l.tiles.forEach((t, i) => t && this.dirty.add(i));
       l.children?.forEach(mark);
     };
@@ -932,6 +989,19 @@ export function filtersStep(doc: Doc, layer: Layer, filters: LiveFilter[] | unde
     // The mask that's no longer anywhere is freed.
     dispose: (applied) => m0 !== m1 && releaseMask(applied ? m0 : m1),
   });
+}
+
+/** Gives a layer new effects (or none), as one step. */
+export function styleStep(doc: Doc, layer: Layer, style: LayerStyle | undefined, label: string, icon = "sparkles") {
+  const before = layer.style;
+  const after = style && (style.effects.length || style.fill < 1) ? style : undefined;
+  const put = (s: LayerStyle | undefined) => {
+    layer.style = s;
+    layer.rev++;
+    doc.markAllDirty();
+  };
+  put(after);
+  commit(doc, { label, icon, undo: () => put(before), redo: () => put(after), dispose: () => {} });
 }
 
 /** Gives an adjustment layer new settings, as one step. */

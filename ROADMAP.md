@@ -255,9 +255,14 @@ layer is copied for the preview; letting go makes the step in 0.29–0.37 s. A p
 - [x] Adjustment layers for every adjustment, editable at any time
 - [x] Live filters (smart filters) with their own masks and blend modes, re-editable
 - [x] Fill layers: solid colour, gradient, pattern
-- [ ] Layer effects: drop shadow, inner shadow, outer / inner glow, stroke, bevel, colour / gradient overlay
+- [x] Layer effects: drop shadow, inner shadow, outer / inner glow, stroke, bevel, colour / gradient overlay
 - [ ] **Edit stack**: one panel that lists every non-destructive step on a layer in order, with on / off,
       reorder, and a solo view of each step
+
+**Measured for v0.6.5** (8000 × 6000, test build, real input; a 300 px brush stroke with a drop shadow, a
+stroke and a bevel): dragging the shadow's size keeps frames at 11 ms (median; p95 15–16), the effects
+catching up a few tiles a frame; OK costs one frame of 44 ms. Painting on the layer keeps 7 ms (p95 8); when
+the stroke ends, the effects are made again where it reaches, the slowest frame 60 ms.
 
 **Measured for v0.6.4** (8000 × 6000, test build, real input): dragging a live Gaussian blur's radius keeps
 frames at 7 ms (median; p95 8), the same as the ordinary Gaussian blur dialog, which is now also p95 8 (was

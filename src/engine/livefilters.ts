@@ -75,7 +75,7 @@ function session(doc: Doc, layer: Layer, tiles: (Tile | null)[], f: LiveFilter):
 }
 
 /** Tiles within `reach` pixels of those in `from` (all for Infinity). */
-function spread(doc: Doc, from: Set<number>, reach: number): Set<number> {
+export function spread(doc: Doc, from: Set<number>, reach: number): Set<number> {
   if (!from.size || reach <= 0) return from;
   if (!Number.isFinite(reach)) return new Set(Array.from({ length: doc.tileCount }, (_, i) => i));
   const r = Math.ceil(reach / T);

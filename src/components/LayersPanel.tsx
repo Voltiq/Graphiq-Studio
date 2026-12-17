@@ -24,6 +24,7 @@ import {
   RectangleCircle,
   Shapes,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   Type,
 } from "lucide-react";
@@ -39,6 +40,8 @@ import { cx } from "../lib/utils";
 import { openDialog } from "../state/dialogs";
 import { canChange, changed, layerCommands, maskCommands, settle } from "../state/editor";
 import { liveFilterCommands } from "../state/filter";
+import { styleCommands } from "../state/style";
+import { EFFECT_ICONS, EFFECT_NAMES } from "../engine/effects";
 import { FILTER } from "../engine/filters";
 import { beginText, TextSession } from "../state/text";
 import { beginShape, ShapeSession } from "../state/shapes";
@@ -162,6 +165,18 @@ export function LayersPanel({ doc }: { doc: Doc }) {
           disabled: !layer.clip && doc.siblingsOf(layer).indexOf(layer) === 0,
           onSelect: layerCommands.clip,
         },
+        ...(layer.children || layer.adjust
+          ? []
+          : [
+              { label: t("Layer style…"), icon: Sparkles, onSelect: () => styleCommands.open(undefined, layer) },
+              ...(layer.style
+                ? [
+                    { label: t("Copy layer style"), onSelect: () => styleCommands.copy(layer) },
+                    { label: t("Clear layer style"), onSelect: () => styleCommands.clear(layer) },
+                  ]
+                : []),
+              ...(styleCommands.hasCopy() ? [{ label: t("Paste layer style"), onSelect: () => styleCommands.paste(layer) }] : []),
+            ]),
         ...(layer.mask
           ? [
               { label: layer.mask.enabled ? t("Turn mask off") : t("Turn mask on"), onSelect: maskCommands.toggle },
@@ -378,6 +393,7 @@ export function LayersPanel({ doc }: { doc: Doc }) {
             }}
             onStartRename={() => setRenaming(layer.id)}
           />
+          {!!layer.style && <EffectRows doc={doc} layer={layer} depth={depth} onMenu={(r) => setMenu(r)} />}
           {!!layer.filters?.length && <LiveFilterRows doc={doc} layer={layer} depth={depth} selected={layer.id === active?.id} onMenu={(r) => setMenu(r)} />}
           </Fragment>
         ))}
@@ -670,6 +686,70 @@ function LiveFilterRows({ doc, layer, depth, selected, onMenu }: { doc: Doc; lay
             </div>
           );
         })}
+    </div>
+  );
+}
+
+/** A layer's effects under it: all of them shown or hidden at once, and each on its own. */
+function EffectRows({ doc, layer, depth, onMenu }: { doc: Doc; layer: Layer; depth: number; onMenu: (r: MenuRequest) => void }) {
+  const s = layer.style!;
+  const indent = { paddingLeft: `calc(var(--space-050) + ${depth} * 1rem + 2.25rem)` };
+  const menu = (e: React.MouseEvent, kind?: (typeof s.effects)[number]["kind"]) => {
+    e.preventDefault();
+    const effect = kind && s.effects.find((x) => x.kind === kind);
+    const name = kind ? t(EFFECT_NAMES[kind]) : "";
+    onMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { label: kind ? t("Change {0}…", name) : t("Layer style…"), icon: Sparkles, onSelect: () => styleCommands.open(kind, layer) },
+        ...(effect
+          ? [
+              { label: effect.enabled ? t("Hide effect") : t("Show effect"), onSelect: () => styleCommands.toggle(kind, layer) },
+              { label: t("Delete effect"), icon: Trash2, onSelect: () => styleCommands.remove(kind!, layer) },
+            ]
+          : [{ label: s.hidden ? t("Show effects") : t("Hide effects"), onSelect: () => styleCommands.toggle(undefined, layer) }]),
+        { type: "separator" },
+        { label: t("Copy layer style"), icon: Copy, onSelect: () => styleCommands.copy(layer) },
+        { label: t("Clear layer style"), onSelect: () => styleCommands.clear(layer) },
+        { label: t("Rasterize layer"), onSelect: () => (setActive(doc, layer.id), layerCommands.rasterize()) },
+      ],
+    });
+  };
+  return (
+    <div className={cx("live-filters", (!layer.visible || s.hidden) && "is-hidden")} role="group" aria-label={t("Effects on “{0}”", layer.name)}>
+      <div className="live-filter-head layer-effects-head" style={indent} onDoubleClick={() => styleCommands.open(undefined, layer)} onContextMenu={(e) => menu(e)}>
+        <button type="button" className="layer-eye" aria-label={s.hidden ? t("Show effects") : t("Hide effects")} onClick={() => styleCommands.toggle(undefined, layer)}>
+          {s.hidden ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
+        </button>
+        <span className="live-filter-title" data-tooltip={t("Effects: double-click to change")}>
+          {t("Effects")}
+        </span>
+        {s.fill < 1 && <span className="layer-badge layer-badge-mono">{t("Fill {0}%", Math.round(s.fill * 100))}</span>}
+      </div>
+      {s.effects.map((e) => {
+        const Icon = icon(EFFECT_ICONS[e.kind]) ?? Sparkles;
+        const name = t(EFFECT_NAMES[e.kind]);
+        return (
+          <div
+            key={e.kind}
+            className={cx("live-filter-row", (!e.enabled || s.hidden) && "is-off")}
+            style={indent}
+            onDoubleClick={(ev) => {
+              if (!(ev.target as HTMLElement).closest("button")) styleCommands.open(e.kind, layer);
+            }}
+            onContextMenu={(ev) => menu(ev, e.kind)}
+          >
+            <button type="button" className="layer-eye" aria-label={e.enabled ? t("Hide {0}", name) : t("Show {0}", name)} onClick={() => styleCommands.toggle(e.kind, layer)}>
+              {e.enabled ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}
+            </button>
+            <Icon size={14} aria-hidden="true" className="live-filter-icon" />
+            <span className="layer-name" data-tooltip={t("{0}: double-click to change", name)}>
+              {name}
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }

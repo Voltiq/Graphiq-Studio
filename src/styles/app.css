@@ -3309,3 +3309,78 @@ button {
   padding-top: var(--space-150);
   border-top: 1px solid var(--line);
 }
+
+/* Layer style dialog: the effects on the left, the chosen one's settings on the right. */
+.style-dialog {
+  display: grid;
+  grid-template-columns: 12.5rem 1fr;
+  gap: var(--space-200);
+  min-height: 26rem;
+}
+.style-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: var(--space-150);
+  border-right: 1px solid var(--line);
+}
+.style-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-050);
+  min-height: 2rem;
+  padding: 0 var(--space-075);
+  border-radius: var(--r-md);
+  color: var(--text-2);
+  transition: background var(--duration-xshort) var(--ease);
+}
+.style-item:hover {
+  background: var(--wash);
+}
+.style-item[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--text-1);
+}
+.style-item .check-row {
+  gap: 0;
+}
+.style-item-name,
+.style-item-plain {
+  flex: 1;
+  min-height: 2rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+.style-item-plain {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-075);
+  border-radius: var(--r-md);
+  font-weight: var(--font-weight-semibold);
+}
+.style-item-plain:hover {
+  background: var(--wash);
+}
+.style-item-plain[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--text-1);
+}
+.style-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-100);
+  min-width: 0;
+  max-height: 32rem;
+  overflow-y: auto;
+  padding-right: var(--space-050);
+}
+.layer-effects-head .layer-eye {
+  width: 1.5rem;
+  height: 1.5rem;
+}

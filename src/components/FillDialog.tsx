@@ -27,7 +27,7 @@ const cssStops = (stops: { at: number; c: Rgba4 }[]) =>
   `linear-gradient(to right, ${stops.map((s) => `rgba(${s.c[0]}, ${s.c[1]}, ${s.c[2]}, ${s.c[3]}) ${(s.at * 100).toFixed(1)}%`).join(", ")})`;
 
 /** A colour: its swatch, its hex value, and the primary and secondary colours to take. */
-function ColourRow({ label, value, onChange }: { label: string; value: Rgb; onChange: (c: Rgb) => void }) {
+export function ColourRow({ label, value, onChange }: { label: string; value: Rgb; onChange: (c: Rgb) => void }) {
   const hex = hexOf(value);
   return (
     <div className="form-field">
@@ -43,6 +43,59 @@ function ColourRow({ label, value, onChange }: { label: string; value: Rgb; onCh
         </Button>
       </div>
     </div>
+  );
+}
+
+type GradientSpec = Extract<FillSpec, { kind: "gradient" }>;
+
+/** A gradient's colours (from presets), shape, angle, scale and direction. */
+export function GradientFields({ spec, onChange }: { spec: GradientSpec; onChange: (s: GradientSpec) => void }) {
+  const setSpec = onChange;
+  return (
+    <>
+      <div className="form-field">
+        <span className="form-label">{t("Colours")}</span>
+        <div className="grad-presets">
+          <button
+            type="button"
+            className="grad-preset"
+            style={{ ["--grad" as string]: cssStops(resolveStops(app.gradient.stops, rgbOf(app.primary), rgbOf(app.secondary))) }}
+            aria-label={t("The gradient tool's")}
+            data-tooltip={t("The gradient tool's")}
+            onClick={() => setSpec({ ...spec, stops: resolveStops(app.gradient.stops, rgbOf(app.primary), rgbOf(app.secondary)) })}
+          />
+          {GRADIENT_PRESETS.map((p) => {
+            const stops = resolveStops(p.stops, rgbOf(app.primary), rgbOf(app.secondary));
+            return (
+              <button
+                key={p.label}
+                type="button"
+                className="grad-preset"
+                style={{ ["--grad" as string]: cssStops(stops) }}
+                aria-label={t(p.label)}
+                data-tooltip={t(p.label)}
+                onClick={() => setSpec({ ...spec, stops })}
+              />
+            );
+          })}
+        </div>
+        <div className="fill-strip" style={{ ["--grad" as string]: cssStops(spec.stops) }} aria-hidden="true" />
+      </div>
+      <div className="form-field">
+        <span className="form-label">{t("Shape")}</span>
+        <Segmented
+          label={t("Shape")}
+          value={spec.shape}
+          onChange={(shape) => setSpec({ ...spec, shape })}
+          options={GRADIENT_KINDS.map((k) => ({ value: k, label: <img className="grad-kind" src={kindIcon(k)} alt="" />, tooltip: t(SHAPE_LABELS[k]) }))}
+        />
+      </div>
+      <SliderField label={t("Angle")} value={spec.angle} min={-180} max={180} unit="°" defaultValue={90} bipolar onChange={(angle) => setSpec({ ...spec, angle })} />
+      <SliderField label={t("Scale")} value={spec.scale} min={10} max={300} unit="%" defaultValue={100} onChange={(scale) => setSpec({ ...spec, scale })} />
+      <Checkbox checked={spec.reverse} onChange={(reverse) => setSpec({ ...spec, reverse })}>
+        {t("Reverse")}
+      </Checkbox>
+    </>
   );
 }
 
@@ -117,52 +170,7 @@ export function FillDialog({ doc, layer }: { doc: Doc; layer: Layer }) {
         />
       </div>
       {spec.kind === "solid" && <ColourRow label={t("Colour")} value={spec.color} onChange={(color) => setSpec({ ...spec, color })} />}
-      {spec.kind === "gradient" && (
-        <>
-          <div className="form-field">
-            <span className="form-label">{t("Colours")}</span>
-            <div className="grad-presets">
-              <button
-                type="button"
-                className="grad-preset"
-                style={{ ["--grad" as string]: cssStops(resolveStops(app.gradient.stops, rgbOf(app.primary), rgbOf(app.secondary))) }}
-                aria-label={t("The gradient tool's")}
-                data-tooltip={t("The gradient tool's")}
-                onClick={() => setSpec({ ...spec, stops: resolveStops(app.gradient.stops, rgbOf(app.primary), rgbOf(app.secondary)) })}
-              />
-              {GRADIENT_PRESETS.map((p) => {
-                const stops = resolveStops(p.stops, rgbOf(app.primary), rgbOf(app.secondary));
-                return (
-                  <button
-                    key={p.label}
-                    type="button"
-                    className="grad-preset"
-                    style={{ ["--grad" as string]: cssStops(stops) }}
-                    aria-label={t(p.label)}
-                    data-tooltip={t(p.label)}
-                    onClick={() => setSpec({ ...spec, stops })}
-                  />
-                );
-              })}
-            </div>
-            <div className="fill-strip" style={{ ["--grad" as string]: cssStops(spec.stops) }} aria-hidden="true" />
-          </div>
-          <div className="form-field">
-            <span className="form-label">{t("Shape")}</span>
-            <Segmented
-              label={t("Shape")}
-              value={spec.shape}
-              onChange={(shape) => setSpec({ ...spec, shape })}
-              options={GRADIENT_KINDS.map((k) => ({ value: k, label: <img className="grad-kind" src={kindIcon(k)} alt="" />, tooltip: t(SHAPE_LABELS[k]) }))}
-            />
-          </div>
-          <SliderField label={t("Angle")} value={spec.angle} min={-180} max={180} unit="°" defaultValue={90} bipolar onChange={(angle) => setSpec({ ...spec, angle })} />
-          <SliderField label={t("Scale")} value={spec.scale} min={10} max={300} unit="%" defaultValue={100} onChange={(scale) => setSpec({ ...spec, scale })} />
-          <Checkbox checked={spec.reverse} onChange={(reverse) => setSpec({ ...spec, reverse })}>
-            {t("Reverse")}
-          </Checkbox>
-        </>
-      )}
+      {spec.kind === "gradient" && <GradientFields spec={spec} onChange={setSpec} />}
       {spec.kind === "pattern" && (
         <>
           <div className="form-field">

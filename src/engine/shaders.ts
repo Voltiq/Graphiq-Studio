@@ -24,7 +24,7 @@ void main() {
   gl_Position = vec4(clip.x, clip.y * u_flip, 0.0, 1.0);
 }`;
 
-const BLEND_GLSL = `
+export const BLEND_GLSL = `
 float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
 vec3 clipColor(vec3 c) {
   float l = lum(c);

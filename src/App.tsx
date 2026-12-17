@@ -14,6 +14,7 @@ import { ColorPicker } from "./components/ColorPicker";
 import { CommandPalette } from "./components/CommandPalette";
 import { ExportDialog, LayerPropertiesDialog, NewImageDialog, QuestionDialog, ShortcutsDialog } from "./components/Dialogs";
 import { FillDialog } from "./components/FillDialog";
+import { LayerStyleDialog } from "./components/LayerStyleDialog";
 import { BrushPanel } from "./components/BrushPanel";
 import { applyPenInput, penFocus } from "./state/pen";
 import { nextShapeKind } from "./state/shapes";
@@ -331,6 +332,11 @@ function DialogHost() {
       case "fill": {
         const layer = doc?.layer(dialog.layerId);
         body = doc && layer?.fill ? <FillDialog doc={doc} layer={layer} /> : null;
+        break;
+      }
+      case "style": {
+        const layer = doc?.layer(dialog.layerId);
+        body = doc && layer ? <LayerStyleDialog key={`${dialog.layerId}:${dialog.focus ?? ""}`} doc={doc} layer={layer} focus={dialog.focus} /> : null;
         break;
       }
       case "layer-props": {

@@ -10,6 +10,7 @@ export type Dialog =
   | { kind: "export"; docId: number }
   | { kind: "layer-props"; docId: number; layerId: number }
   | { kind: "fill"; docId: number; layerId: number }
+  | { kind: "style"; docId: number; layerId: number; focus?: import("../engine/document").EffectKind }
   | { kind: "settings"; section?: "general" | "updates" }
   | { kind: "shortcuts" }
   | { kind: "about" }
