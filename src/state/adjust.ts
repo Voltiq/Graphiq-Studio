@@ -20,7 +20,7 @@ export const lastParams: Partial<Record<AdjustId, Params>> = {};
 /** Adjusts the active layer of the active document as one history step. */
 export function applyAdjustment(d: AdjustDef, params: Params = defaults(d), lut?: Lut | null, name = d.name, icon = d.icon) {
   const doc = activeDoc();
-  const layer = doc?.active;
+  const layer = doc?.target;
   // Values that change nothing make no history step.
   if (!doc || !layer || isIdentity(d, params, lut)) return;
   const changes = adjustTiles(doc, layer, d, params, lut);
@@ -31,9 +31,9 @@ export function applyAdjustment(d: AdjustDef, params: Params = defaults(d), lut?
 
 export function runAdjustment(d: AdjustDef) {
   const doc = activeDoc();
-  if (!doc?.active) return;
+  if (!doc?.target) return;
   settle(doc);
-  if (!canChange(doc, doc.active, "pixels")) return;
+  if (!canChange(doc, doc.target, "pixels")) return;
   if (d.params.length || d.dialog) openDialog({ kind: "adjust", docId: doc.id, id: d.id });
   else applyAdjustment(d);
 }
@@ -80,7 +80,7 @@ export const AUTO: { id: AutoId; name: string; icon: string; keys: string[]; lev
 /** Stretches the active layer's tones (inside the selection) from its histogram, as one history step. */
 export function runAuto(id: AutoId) {
   const doc = activeDoc();
-  const layer = doc?.active;
+  const layer = doc?.target;
   const a = AUTO.find((x) => x.id === id);
   if (!doc || !layer || !a) return;
   settle(doc);

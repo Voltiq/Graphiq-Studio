@@ -41,6 +41,30 @@ export interface Layer {
   lock?: LayerLock;
   /** A colour to find it by in the Layers panel. */
   label?: LabelColor;
+  /** A layer mask: shades of grey that show (white) or hide (black) the layer. */
+  mask?: LayerMask;
+  /** A vector mask: the layer shows inside one of the document's paths. */
+  vmask?: VectorMask;
+}
+
+export interface LayerMask {
+  /**
+   * Its pixels, premultiplied RGBA like a layer's, read as if laid over a background of `fill`: the
+   * brightness of the result is how much of the layer shows. Where it has no pixels, `fill` decides.
+   */
+  tiles: (Tile | null)[];
+  /** 1: shows the layer where nothing is painted (Reveal all); 0: hides it (Hide all). */
+  fill: 0 | 1;
+  enabled: boolean;
+  /** Moves with the layer. */
+  linked: boolean;
+  rev: number;
+}
+
+export interface VectorMask {
+  /** The path (in `doc.paths`) the layer shows inside; editing the path reshapes the mask. */
+  pathId: number;
+  enabled: boolean;
 }
 
 export interface LayerLock {
@@ -62,6 +86,45 @@ export interface Place {
 }
 
 export const isGroup = (l: Layer | undefined | null): boolean => !!l?.children;
+
+const maskViews = new WeakMap<Layer, Layer>();
+
+/**
+ * A layer's mask as a layer of its own, for the tools: its tiles are the mask's, its id is the
+ * layer's negated (so `doc.layer` finds it again), and painting on it bumps the layer's `rev`.
+ */
+export function maskLayer(layer: Layer): Layer {
+  let view = maskViews.get(layer);
+  if (view) return view;
+  view = Object.defineProperties({ blend: "normal", opacity: 1 } as Layer, {
+    id: { get: () => -layer.id, enumerable: true },
+    name: { get: () => `${layer.name} mask`, enumerable: true },
+    visible: { get: () => layer.visible, enumerable: true },
+    tiles: { get: () => layer.mask?.tiles ?? [], set: (v) => layer.mask && (layer.mask.tiles = v), enumerable: true },
+    rev: {
+      get: () => layer.mask?.rev ?? 0,
+      set: (v) => {
+        if (layer.mask) layer.mask.rev = v;
+        layer.rev++;
+      },
+      enumerable: true,
+    },
+  });
+  maskViews.set(layer, view);
+  return view;
+}
+
+/** Whether a layer is a mask's view (see maskLayer). */
+export const isMaskView = (l: Layer | undefined | null): boolean => !!l && l.id < 0;
+
+/** The mask with its tiles held again, for a copy. */
+function copyMask(m: LayerMask | undefined): LayerMask | undefined {
+  return m && { ...m, tiles: m.tiles.map((t) => t?.retain() ?? null) };
+}
+
+function releaseMask(m: LayerMask | undefined) {
+  m?.tiles.forEach((t) => t?.release());
+}
 
 /** Every layer in `list` and its groups, in drawing order: a group's layers, then the group. */
 export function flatLayers(list: Layer[], out: Layer[] = []): Layer[] {
@@ -149,6 +212,10 @@ export class Doc {
   activeId = 0;
   /** Other layers picked along with the active one in the Layers panel (Ctrl+click, Shift+click). */
   picked = new Set<number>();
+  /** The tools paint, fill, adjust and filter the active layer's mask rather than its pixels. */
+  maskEditing = false;
+  /** The canvas shows the active layer's mask in grey instead of the image (Alt+click its thumbnail). */
+  viewMask = false;
   history = new History();
   /** History position at the last save, or -1 when it has never been saved as it is. */
   savedAt = 0;
@@ -211,8 +278,24 @@ export class Doc {
     return this.layer(this.activeId) ?? this.layers[this.layers.length - 1];
   }
 
+  /** What the tools change: the active layer, or its mask while the mask is being edited. */
+  get target(): Layer | undefined {
+    const a = this.active;
+    return a && this.maskEditing && a.mask ? maskLayer(a) : a;
+  }
+
+  /** A layer by id; a negative id is that layer's mask (see maskLayer). */
   layer(id: number): Layer | undefined {
+    if (id < 0) {
+      const owner = find(this.layers, (l) => l.id === -id);
+      return owner?.mask ? maskLayer(owner) : undefined;
+    }
     return find(this.layers, (l) => l.id === id);
+  }
+
+  /** The layer a mask's view belongs to (or the layer itself). */
+  owner(layer: Layer): Layer {
+    return layer.id < 0 ? (find(this.layers, (l) => l.id === -layer.id) ?? layer) : layer;
   }
 
   /** Every layer, groups and those in them included, in drawing order. */
@@ -232,12 +315,16 @@ export class Doc {
 
   /** Whether a layer and every group it's in are shown. */
   shows(layer: Layer): boolean {
-    for (let l: Layer | null = layer; l; l = this.parentOf(l)) if (!l.visible) return false;
+    for (let l: Layer | null = this.owner(layer); l; l = this.parentOf(l)) if (!l.visible) return false;
     return true;
   }
 
-  /** Whether a lock on the layer or a group it's in stops this kind of change. */
+  /** Whether a lock on the layer or a group it's in stops this kind of change. A mask can be painted on unless all is locked. */
   locked(layer: Layer, what: "pixels" | "position" | "all"): boolean {
+    if (layer.id < 0) {
+      layer = this.owner(layer);
+      if (what === "pixels") what = "all";
+    }
     for (let l: Layer | null = layer; l; l = this.parentOf(l)) {
       const k = l.lock;
       if (k && (k.all || (what !== "all" && k[what]))) return true;
@@ -295,7 +382,10 @@ export class Doc {
 
   /** Every tile any layer holds. */
   tilesInUse(into = new Set<Tile>()): Set<Tile> {
-    for (const l of this.allLayers) for (const t of l.tiles) if (t) into.add(t);
+    for (const l of this.allLayers) {
+      for (const t of l.tiles) if (t) into.add(t);
+      if (l.mask) for (const t of l.mask.tiles) if (t) into.add(t);
+    }
     return into;
   }
 
@@ -334,6 +424,8 @@ export function newGroup(doc: Doc, name: string, children: Layer[] = []): Layer 
 function releaseLayer(layer: Layer) {
   for (const t of layer.tiles) t?.release();
   layer.tiles = layer.tiles.map(() => null);
+  releaseMask(layer.mask);
+  if (layer.mask) layer.mask.tiles = layer.mask.tiles.map(() => null);
   layer.children?.forEach(releaseLayer);
 }
 
@@ -342,13 +434,19 @@ export function cloneLayer(layer: Layer, name: string): Layer {
   const copy: Layer = { ...layer, id: nextLayerId++, name, tiles: layer.tiles.map((t) => t?.retain() ?? null), rev: 0 };
   if (layer.children) copy.children = layer.children.map((c) => cloneLayer(c, c.name));
   if (layer.lock) copy.lock = { ...layer.lock };
+  copy.mask = copyMask(layer.mask);
+  if (layer.vmask) copy.vmask = { ...layer.vmask };
   return copy;
 }
 
-/** The layer with its pixels (and a group's layers' pixels) replaced by `fn`'s, as new layer objects. */
-export function mapPixels(layer: Layer, fn: (l: Layer) => (Tile | null)[]): Layer {
-  if (layer.children) return { ...layer, children: layer.children.map((c) => mapPixels(c, fn)), rev: layer.rev + 1 };
-  return { ...layer, text: undefined, shape: undefined, tiles: fn(layer), rev: layer.rev + 1 };
+/**
+ * The layer with its pixels (and a group's layers' pixels) replaced by `fn`'s, as new layer objects.
+ * Masks go along when `masks` is "all" (the whole image changes) or "linked" (the layer moves).
+ */
+export function mapPixels(layer: Layer, fn: (l: Layer) => (Tile | null)[], masks: "all" | "linked" = "all"): Layer {
+  const mask = layer.mask && (masks === "all" || layer.mask.linked) ? { ...layer.mask, tiles: fn(maskLayer(layer)), rev: layer.mask.rev + 1 } : copyMask(layer.mask);
+  if (layer.children) return { ...layer, mask, children: layer.children.map((c) => mapPixels(c, fn, masks)), rev: layer.rev + 1 };
+  return { ...layer, mask, text: undefined, shape: undefined, tiles: fn(layer), rev: layer.rev + 1 };
 }
 
 /** The next free "Layer N" name. */
@@ -594,6 +692,7 @@ export function spliceLayers(doc: Doc, list: Layer[], index: number, count: numb
     if (keep.some((o) => contains(o, l))) return;
     for (const t of l.tiles) t?.release();
     l.tiles = l.tiles.map(() => null);
+    releaseMask(l.mask);
     l.children?.forEach((c) => free(c, keep));
   };
   commit(doc, {
@@ -647,8 +746,79 @@ export function sealLastStep(doc: Doc) {
 }
 
 export function setActive(doc: Doc, id: number) {
+  if (doc.activeId !== id) {
+    doc.maskEditing = false;
+    if (doc.viewMask) {
+      doc.viewMask = false;
+      doc.markAllDirty();
+    }
+  }
   doc.activeId = id;
   doc.touch();
+}
+
+/**
+ * Gives a layer a new mask (or none), as one step; the step holds the old one's tiles. The
+ * new mask's tiles must already be held once for the layer.
+ */
+export function maskStep(doc: Doc, layer: Layer, after: LayerMask | undefined, label: string, icon = "square-dashed") {
+  commit(doc, maskChange(doc, layer, after, label, icon));
+}
+
+/** maskStep's change, made now and returned as a step for a caller that combines it with others. */
+export function maskChange(doc: Doc, layer: Layer, after: LayerMask | undefined, label: string, icon = "square-dashed"): Step {
+  const before = layer.mask;
+  const put = (m: LayerMask | undefined) => {
+    doc.markLayerDirty(layer);
+    // Hidden where the mask has no pixels: tiles the layer is empty in are unaffected, the rest change.
+    layer.mask = m;
+    if (!m && doc.activeId === layer.id) doc.maskEditing = false;
+    if (!m && doc.viewMask && doc.activeId === layer.id) doc.viewMask = false;
+    layer.rev++;
+    doc.markAllDirty();
+  };
+  put(after);
+  // The step keeps both masks' tiles; whichever isn't in use when it goes is freed.
+  const b = copyMask(before);
+  releaseMask(before);
+  return {
+    label,
+    icon,
+    undo: () => put(b),
+    redo: () => put(after),
+    dispose: (applied) => releaseMask(applied ? b : after),
+  };
+}
+
+/** Turns a mask on or off, or links or unlinks it, as one step. */
+export function setMaskProps(doc: Doc, layer: Layer, props: Partial<Pick<LayerMask, "enabled" | "linked">> & { vector?: boolean }, label: string) {
+  if (!layer.mask && !layer.vmask) return;
+  const read = () => ({ enabled: layer.mask?.enabled, linked: layer.mask?.linked, vector: layer.vmask?.enabled });
+  const before = read();
+  const set = (p: { enabled?: boolean; linked?: boolean; vector?: boolean }) => {
+    if (layer.mask) {
+      if (p.enabled !== undefined) layer.mask.enabled = p.enabled;
+      if (p.linked !== undefined) layer.mask.linked = p.linked;
+    }
+    if (layer.vmask && p.vector !== undefined) layer.vmask.enabled = p.vector;
+    layer.rev++;
+    doc.markAllDirty();
+  };
+  set(props);
+  const after = read();
+  commit(doc, { label, icon: "square-dashed", undo: () => set(before), redo: () => set(after), dispose: () => {} });
+}
+
+/** Gives a layer a vector mask (or takes it away), as one step. */
+export function vectorMaskStep(doc: Doc, layer: Layer, after: VectorMask | undefined, label: string) {
+  const before = layer.vmask;
+  const put = (v: VectorMask | undefined) => {
+    layer.vmask = v && { ...v };
+    layer.rev++;
+    doc.markAllDirty();
+  };
+  put(after);
+  commit(doc, { label, icon: "pen-tool", undo: () => put(before), redo: () => put(after), dispose: () => {} });
 }
 
 /** Replaces the whole layer stack (merge down, flatten, image transforms) as one step. */

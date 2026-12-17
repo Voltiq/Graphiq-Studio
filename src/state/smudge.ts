@@ -36,7 +36,7 @@ export class SmudgeStroke {
       // Whole tiles, padded past the canvas edge.
       return readRect(doc, (i) => (i === idx ? snap.tile(i) : null), { x: r.x, y: r.y, w: T, h: T });
     });
-    this.stroke = { layerId: doc.active!.id, mode: 3, color: [0, 0, 0, 1], opacity: 1, tiles: new Map(), target: (idx) => this.gpu.get(idx) ?? null };
+    this.stroke = { layerId: doc.target!.id, mode: 3, color: [0, 0, 0, 1], opacity: 1, tiles: new Map(), target: (idx) => this.gpu.get(idx) ?? null };
     doc.stroke = this.stroke;
   }
 
@@ -44,7 +44,7 @@ export class SmudgeStroke {
   readonly shift = null;
 
   static start(doc: Doc, x: number, y: number, s: RetouchSettings): SmudgeStroke | null {
-    const layer = doc.active;
+    const layer = doc.target;
     if (!layer) return null;
     if (app.quickMask) {
       toast({ kind: "info", title: t("Quick mask is on"), description: t("Press Q to leave quick mask first.") });

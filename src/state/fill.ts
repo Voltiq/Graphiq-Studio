@@ -20,12 +20,12 @@ const rgb = (c: Rgba): [number, number, number] => [c.r, c.g, c.b];
 
 /** Whether the active layer can take paint; says why not when it can't. */
 export function paintable(doc: Doc): boolean {
-  if (!doc.active) return false;
+  if (!doc.target) return false;
   if (app.quickMask) {
     toast({ kind: "info", title: t("Quick mask is on"), description: t("Press Q to leave quick mask, then fill.") });
     return false;
   }
-  if (!doc.active.visible) {
+  if (!doc.target.visible) {
     toast({ kind: "warning", title: t("The layer is hidden"), description: t("Show it to paint on it.") });
     return false;
   }
@@ -34,7 +34,7 @@ export function paintable(doc: Doc): boolean {
 
 /** Fills the area round (x, y) whose colour is within the tolerance of the one there. */
 export function bucketFill(doc: Doc, x: number, y: number, color: Rgba, opts: { global: boolean; sampleImage: boolean }) {
-  const layer = doc.active;
+  const layer = doc.target;
   if (!layer || !paintable(doc)) return;
   settle(doc);
   let source: (idx: number) => WebGLTexture | null;
@@ -95,7 +95,7 @@ export class GradientDrag {
 
   /** Starts at (x, y); the right button (`secondary`) reverses the gradient. Null when the layer can't take it. */
   static start(doc: Doc, x: number, y: number, secondary: boolean): GradientDrag | null {
-    const layer = doc.active;
+    const layer = doc.target;
     if (!layer || !paintable(doc)) return null;
     settle(doc);
     const g = app.gradient;

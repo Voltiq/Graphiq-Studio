@@ -23,7 +23,7 @@ import {
 import { t } from "../lib/i18n";
 import { toast } from "../lib/toast";
 import { activeDoc, app, type Rgba } from "./app";
-import { afterEdit, canChange, changed } from "./editor";
+import { afterEdit, canChange, changed, maskInk } from "./editor";
 import { fit, setView, viewport } from "./viewport";
 import { fitView } from "../engine/view";
 
@@ -116,7 +116,7 @@ export const selectCommands = {
   },
   erase: () =>
     withDoc((doc) => {
-      const layer = doc.active;
+      const layer = doc.target;
       if (!canChange(doc, layer, "pixels")) return;
       const changes = fillSelection(doc, layer, 2, [0, 0, 0, 0]);
       if (changes.size) commit(doc, tilesStep(doc, layer, changes, t("Erase selection"), "eraser"));
@@ -124,9 +124,9 @@ export const selectCommands = {
     }),
   fill: (which: "primary" | "secondary") =>
     withDoc((doc) => {
-      const layer = doc.active;
+      const layer = doc.target;
       if (!canChange(doc, layer, "pixels")) return;
-      const c: Rgba = app[which];
+      const c: Rgba = maskInk(layer, app[which]);
       const changes = fillSelection(doc, layer, 1, [c.r / 255, c.g / 255, c.b / 255, c.a]);
       if (changes.size) commit(doc, tilesStep(doc, layer, changes, t("Fill selection"), "paint-bucket"));
       done();

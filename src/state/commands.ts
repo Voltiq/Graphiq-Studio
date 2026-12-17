@@ -12,7 +12,7 @@ import { t } from "../lib/i18n";
 import { IN_TAURI, pickImages } from "../lib/api";
 import { activeDoc, app, bump, paintSettings, type ToolId } from "./app";
 import { openDialog } from "./dialogs";
-import { closeAll, closeDoc, imageCommands, layerCommands, openFiles, quickExport, redo, selectDoc, settle, undo } from "./editor";
+import { closeAll, closeDoc, imageCommands, layerCommands, maskCommands, openFiles, quickExport, redo, selectDoc, settle, undo } from "./editor";
 import { actualSize, fit, zoomStep } from "./viewport";
 import { selectCommands as sel } from "./select";
 import { clipboardCommands as clip } from "./clipboard";
@@ -42,6 +42,8 @@ const hasLayerBelow = () => {
   return !!a && (!!a.children || activeDoc()!.siblingsOf(a).indexOf(a) > 0);
 };
 const isGroup = () => !!activeDoc()?.active?.children;
+const hasMask = () => !!activeDoc()?.active?.mask;
+const hasVectorMask = () => !!activeDoc()?.active?.vmask;
 const hasSelection = () => !!activeDoc()?.selection;
 const multiLayer = () => {
   const d = activeDoc();
@@ -187,6 +189,18 @@ function commandList(): Command[] {
     { id: "layer.newGroup", label: t("New group"), icon: "folder-plus", enabled: hasDoc, run: layerCommands.addGroup },
     { id: "layer.group", label: t("Group layers"), icon: "folder", enabled: hasDoc, run: layerCommands.group },
     { id: "layer.ungroup", label: t("Ungroup layers"), icon: "folder-open", enabled: isGroup, run: layerCommands.ungroup },
+    { id: "mask.add", label: t("Add mask"), icon: "square-dashed", enabled: () => !!activeDoc()?.active && !hasMask(), run: () => maskCommands.add(false) },
+    { id: "mask.addHide", label: t("Add mask that hides"), enabled: () => !!activeDoc()?.active && !hasMask(), run: () => maskCommands.add(true) },
+    { id: "mask.edit", label: t("Paint on the mask"), checked: () => !!activeDoc()?.maskEditing, enabled: hasMask, run: () => maskCommands.edit(!activeDoc()?.maskEditing) },
+    { id: "mask.view", label: t("Show the mask"), checked: () => !!activeDoc()?.viewMask, enabled: () => hasMask() || hasVectorMask(), run: maskCommands.view },
+    { id: "mask.toggle", label: t("Turn mask on or off"), enabled: hasMask, run: maskCommands.toggle },
+    { id: "mask.invert", label: t("Invert mask"), enabled: hasMask, run: maskCommands.invert },
+    { id: "mask.link", label: t("Link mask to layer"), checked: () => !!activeDoc()?.active?.mask?.linked, enabled: hasMask, run: maskCommands.toggleLink },
+    { id: "mask.apply", label: t("Apply mask"), enabled: () => hasMask() && !isGroup(), run: maskCommands.apply },
+    { id: "mask.delete", label: t("Delete mask"), enabled: hasMask, run: maskCommands.remove },
+    { id: "mask.addVector", label: t("Add vector mask from path"), icon: "pen-tool", enabled: () => !!activeDoc() && activeDoc()!.pathId !== null && !hasVectorMask(), run: maskCommands.addVector },
+    { id: "mask.toggleVector", label: t("Turn vector mask on or off"), enabled: hasVectorMask, run: maskCommands.toggleVector },
+    { id: "mask.deleteVector", label: t("Delete vector mask"), enabled: hasVectorMask, run: maskCommands.removeVector },
     { id: "layer.duplicate", label: t("Duplicate layer"), icon: "copy", keys: ["Ctrl+Shift+D"], enabled: hasDoc, run: layerCommands.duplicate },
     { id: "layer.mergeDown", label: t("Merge layer down / merge group"), icon: "merge", keys: ["Ctrl+M"], enabled: hasLayerBelow, run: layerCommands.mergeDown },
     { id: "layer.toggle", label: t("Show or hide layer"), icon: "eye", keys: ["Ctrl+,"], enabled: hasDoc, run: layerCommands.toggleVisible },
@@ -284,7 +298,7 @@ export const MENUS: { id: string; label: string; items: MenuEntry[] }[] = [
   {
     id: "layers",
     label: "Layers",
-    items: ["layer.new", "layer.duplicate", "layer.delete", "layer.mergeDown", "-", "layer.newGroup", "layer.group", "layer.ungroup", "-", "layer.toggle", "layer.flipH", "layer.flipV", "-", "layer.up", "layer.down", "-", "layer.properties"],
+    items: ["layer.new", "layer.duplicate", "layer.delete", "layer.mergeDown", "-", "layer.newGroup", "layer.group", "layer.ungroup", "-", { label: "Layer mask", icon: "square-dashed", items: ["mask.add", "mask.addHide", "-", "mask.edit", "mask.view", "-", "mask.toggle", "mask.invert", "mask.link", "-", "mask.apply", "mask.delete"] }, { label: "Vector mask", icon: "pen-tool", items: ["mask.addVector", "mask.toggleVector", "mask.deleteVector"] }, "-", "layer.toggle", "layer.flipH", "layer.flipV", "-", "layer.up", "layer.down", "-", "layer.properties"],
   },
   { id: "help", label: "Help", items: ["help.shortcuts", "help.updates", "-", "help.about"] },
 ];

@@ -7,23 +7,28 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  Link2,
+  Link2Off,
   Lock,
   LockOpen,
   Merge,
   Move,
   Paintbrush,
+  PenTool,
   Plus,
+  RectangleCircle,
   Shapes,
   SlidersHorizontal,
   Trash2,
   Type,
 } from "lucide-react";
 import { BLEND_NAMES } from "../engine/blend";
-import { LABEL_COLORS, moveLayerTo, sealLastStep, setActive, setLayerProps, type Doc, type Layer, type LayerLock, type Place } from "../engine/document";
+import { LABEL_COLORS, maskLayer, moveLayerTo, sealLastStep, setActive, setLayerProps, type Doc, type Layer, type LayerLock, type Place } from "../engine/document";
+import { svgPath } from "../engine/paths";
 import { t } from "../lib/i18n";
 import { cx } from "../lib/utils";
 import { openDialog } from "../state/dialogs";
-import { canChange, changed, layerCommands, settle } from "../state/editor";
+import { canChange, changed, layerCommands, maskCommands, settle } from "../state/editor";
 import { beginText, TextSession } from "../state/text";
 import { beginShape, ShapeSession } from "../state/shapes";
 import { app, bump, useApp } from "../state/app";
@@ -139,6 +144,25 @@ export function LayersPanel({ doc }: { doc: Doc }) {
         ...(layer.children ? [{ label: t("Ungroup layers"), icon: FolderOpen, onSelect: layerCommands.ungroup }] : []),
         { label: layer.children ? t("Merge group") : t("Merge layer down"), icon: Merge, shortcut: "Ctrl+M", onSelect: layerCommands.mergeDown },
         { type: "separator" },
+        ...(layer.mask
+          ? [
+              { label: layer.mask.enabled ? t("Turn mask off") : t("Turn mask on"), onSelect: maskCommands.toggle },
+              { label: t("Invert mask"), onSelect: maskCommands.invert },
+              { label: layer.mask.linked ? t("Unlink mask") : t("Link mask"), icon: layer.mask.linked ? Link2Off : Link2, onSelect: maskCommands.toggleLink },
+              ...(layer.children ? [] : [{ label: t("Apply mask"), onSelect: maskCommands.apply }]),
+              { label: t("Delete mask"), onSelect: maskCommands.remove },
+            ]
+          : [
+              { label: t("Add mask"), icon: RectangleCircle, onSelect: () => maskCommands.add(false) },
+              { label: t("Add mask that hides"), onSelect: () => maskCommands.add(true) },
+            ]),
+        ...(layer.vmask
+          ? [
+              { label: layer.vmask.enabled ? t("Turn vector mask off") : t("Turn vector mask on"), onSelect: maskCommands.toggleVector },
+              { label: t("Delete vector mask"), onSelect: maskCommands.removeVector },
+            ]
+          : [{ label: t("Add vector mask from path"), icon: PenTool, disabled: doc.pathId === null, onSelect: maskCommands.addVector }]),
+        { type: "separator" },
         { label: t("Lock pixels"), icon: Paintbrush, checked: !!lock.pixels, disabled: !!layer.children, onSelect: () => setLock(layer, "pixels") },
         { label: t("Lock position"), icon: Move, checked: !!lock.position, onSelect: () => setLock(layer, "position") },
         { label: t("Lock all"), icon: Lock, checked: !!lock.all, onSelect: () => setLock(layer, "all") },
@@ -170,6 +194,13 @@ export function LayersPanel({ doc }: { doc: Doc }) {
         <div className="panel-actions">
           <IconButton icon={Plus} label={t("Add new layer")} shortcut="Ctrl+Shift+N" spacing="compact" onClick={layerCommands.add} />
           <IconButton icon={FolderPlus} label={t("Group layers")} spacing="compact" onClick={layerCommands.group} />
+          <IconButton
+            icon={RectangleCircle}
+            label={t("Add mask (Alt: one that hides)")}
+            spacing="compact"
+            disabled={!active || !!active.mask}
+            onClick={(e) => maskCommands.add(e.altKey)}
+          />
           <IconButton icon={Copy} label={t("Duplicate layer")} shortcut="Ctrl+Shift+D" spacing="compact" onClick={layerCommands.duplicate} />
           <IconButton
             icon={Merge}
@@ -286,9 +317,14 @@ export function LayersPanel({ doc }: { doc: Doc }) {
             renaming={renaming === layer.id}
             drop={dragging?.drop?.id === layer.id && dragging.id !== layer.id ? dragging.drop.where : null}
             lifted={dragging?.id === layer.id}
-            onPress={(y, e) => {
+            onPress={(y, e, target) => {
               press.current = { id: layer.id, y, started: false };
               pick(layer, e);
+              if (target && doc.activeId === layer.id) {
+                doc.maskEditing = target === "mask" && !!layer.mask;
+                doc.touch();
+                changed();
+              }
             }}
             onMenu={(x, y) => {
               if (!doc.picked.has(layer.id) && doc.activeId !== layer.id) pick(layer, { ctrlKey: false, shiftKey: false, metaKey: false });
@@ -336,7 +372,7 @@ function LayerRow({
   renaming: boolean;
   drop: Drop["where"] | null;
   lifted: boolean;
-  onPress: (y: number, e: { ctrlKey: boolean; shiftKey: boolean; metaKey: boolean }) => void;
+  onPress: (y: number, e: { ctrlKey: boolean; shiftKey: boolean; metaKey: boolean }, target?: "mask" | "pixels") => void;
   onMenu: (x: number, y: number) => void;
   onRename: (name: string) => void;
   onStartRename: () => void;
@@ -364,7 +400,8 @@ function LayerRow({
       aria-expanded={group ? !layer.collapsed : undefined}
       onPointerDown={(e) => {
         if (e.button !== 0 || (e.target as HTMLElement).closest("button, input")) return;
-        onPress(e.clientY, e);
+        const thumb = (e.target as HTMLElement).closest(".layer-thumb-wrap");
+        onPress(e.clientY, e, thumb ? (thumb.classList.contains("layer-mask-thumb") ? "mask" : "pixels") : undefined);
       }}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -372,8 +409,10 @@ function LayerRow({
       }}
       onDoubleClick={(e) => {
         // A text layer's thumbnail edits its text; another's opens its properties.
-        if ((e.target as HTMLElement).closest(".layer-thumb-wrap") && (layer.text || layer.shape)) editLiveLayer(doc, layer);
-        else if ((e.target as HTMLElement).closest(".layer-thumb-wrap")) openDialog({ kind: "layer-props", docId: doc.id, layerId: layer.id });
+        const wrap = (e.target as HTMLElement).closest(".layer-thumb-wrap");
+        if (wrap?.matches(".layer-mask-thumb, .layer-vmask-thumb")) return;
+        if (wrap && (layer.text || layer.shape)) editLiveLayer(doc, layer);
+        else if (wrap) openDialog({ kind: "layer-props", docId: doc.id, layerId: layer.id });
         else if (!(e.target as HTMLElement).closest("button")) onStartRename();
       }}
     >
@@ -407,7 +446,7 @@ function LayerRow({
           <ChevronRight size={14} aria-hidden="true" />
         </button>
       ) : null}
-      <span className={cx("layer-thumb-wrap", group && "is-folder")}>
+      <span className={cx("layer-thumb-wrap", group && "is-folder", selected && !!layer.mask && !doc.maskEditing && "is-target")}>
         {group ? (
           layer.collapsed ? (
             <Folder size={18} aria-hidden="true" />
@@ -428,6 +467,37 @@ function LayerRow({
           </span>
         )}
       </span>
+      {layer.mask && (
+        <>
+          <button
+            type="button"
+            className={cx("layer-link", !layer.mask.linked && "is-off")}
+            aria-label={layer.mask.linked ? t("Unlink mask") : t("Link mask")}
+            data-tooltip={layer.mask.linked ? t("Mask moves with the layer: click to unlink") : t("Mask stays put: click to link")}
+            onClick={() => {
+              if (doc.activeId !== layer.id) setActive(doc, layer.id);
+              maskCommands.toggleLink();
+            }}
+          >
+            {layer.mask.linked ? <Link2 size={12} aria-hidden="true" /> : <Link2Off size={12} aria-hidden="true" />}
+          </button>
+          <span
+            className={cx("layer-thumb-wrap layer-mask-thumb", selected && doc.maskEditing && "is-target", !layer.mask.enabled && "is-off")}
+            data-tooltip={t("Mask: click to paint on it · Alt+click to see it · Shift+click to turn it off")}
+            onPointerDown={(e) => {
+              if (e.button !== 0 || !(e.altKey || e.shiftKey)) return;
+              // Alt and Shift act on the mask; they don't pick layers.
+              e.stopPropagation();
+              if (doc.activeId !== layer.id) setActive(doc, layer.id);
+              if (e.altKey) maskCommands.view();
+              else maskCommands.toggle();
+            }}
+          >
+            <Thumb doc={doc} layer={maskLayer(layer)} rev={layer.mask.rev} width={42} height={30} className="layer-thumb" />
+          </span>
+        </>
+      )}
+      {layer.vmask && <VectorMaskThumb doc={doc} layer={layer} />}
       {renaming ? (
         <input
           className="layer-rename"
@@ -456,6 +526,24 @@ function LayerRow({
         </span>
       )}
     </div>
+  );
+}
+
+/** A vector mask's path, drawn small. */
+function VectorMaskThumb({ doc, layer }: { doc: Doc; layer: Layer }) {
+  const path = doc.paths.find((p) => p.id === layer.vmask!.pathId);
+  const k = Math.min(42 / doc.width, 30 / doc.height);
+  const w = Math.max(1, Math.round(doc.width * k));
+  const h = Math.max(1, Math.round(doc.height * k));
+  return (
+    <span
+      className={cx("layer-thumb-wrap layer-vmask-thumb", !layer.vmask!.enabled && "is-off", !path && "is-missing")}
+      data-tooltip={path ? t("Vector mask: “{0}”. Edit the path with the Pen.", path.name) : t("Vector mask: its path was deleted")}
+    >
+      <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
+        {path && <path d={svgPath(path, [k, 0, 0, k, 0, 0])} />}
+      </svg>
+    </span>
   );
 }
 

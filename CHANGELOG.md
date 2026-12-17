@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.1 — 2026-12-17
+
+Layer masks and vector masks.
+
+### Added
+- **Layer masks**: Add mask (the button in the Layers panel, Layers ▸ Layer mask, or a layer's
+  right-click menu) shows the selection and hides the rest, or shows everything when nothing is selected.
+  Alt+click the button, or use Add mask that hides, for the opposite. Groups take masks too.
+- Painting on a mask: click the mask's thumbnail and every brush, fill, gradient, eraser, adjustment and
+  filter works on the mask instead of the pixels. Black hides, white shows, greys show in part, and
+  colours paint as their grey. Click the layer's thumbnail to go back to its pixels; the one you're
+  editing has a ring.
+- **Alt+click** a mask's thumbnail to see the mask in grey on the canvas; Alt+click again for the
+  picture. **Shift+click** turns the mask off and on (a red cross on its thumbnail).
+- **Link / unlink** (the chain between the thumbnails): a linked mask moves, flips and transforms with
+  its layer, and an unlinked one stays put. Crop and rotating the image take every mask along.
+- Invert mask, Apply mask (bakes it into the layer's pixels) and Delete mask.
+- **Vector masks**: Add vector mask from path masks the layer by the path picked in the Paths panel,
+  with clean edges at any zoom. Edit the path with the Pen and the mask follows. It can be turned off or
+  deleted on its own, and works alongside a layer mask.
+- A pixel lock doesn't stop painting on the layer's mask; Lock all does.
+
 ## 0.6.0 — 2026-12-17
 
 Layer groups, locks and colour labels: the first part of non-destructive editing.

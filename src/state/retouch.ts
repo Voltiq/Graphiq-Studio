@@ -213,7 +213,7 @@ export class RetouchStroke {
    * hidden, or the clone stamp has no source yet.
    */
   static start(doc: Doc, tool: ToolId, x: number, y: number, s: RetouchSettings): RetouchStroke | null {
-    const layer = doc.active;
+    const layer = doc.target;
     if (!layer) return null;
     if (app.quickMask) {
       toast({ kind: "info", title: t("Quick mask is on"), description: t("Press Q to leave quick mask first.") });
@@ -367,7 +367,7 @@ export class PatchDrag {
   ) {}
 
   static begin(doc: Doc, x: number, y: number, sampleAll: boolean): PatchDrag | null {
-    const layer = doc.active;
+    const layer = doc.target;
     const sel = doc.selection;
     if (!layer || !sel) return null;
     if (!layer.visible) {

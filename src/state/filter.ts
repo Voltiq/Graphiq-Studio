@@ -46,16 +46,16 @@ export function applyFilter(s: FilterSession, params: Params) {
 
 export function runFilter(d: FilterDef) {
   const doc = activeDoc();
-  if (!doc?.active) return;
+  if (!doc?.target) return;
   settle(doc);
-  if (!canChange(doc, doc.active, "pixels")) return;
+  if (!canChange(doc, doc.target, "pixels")) return;
   openDialog({ kind: "filter", docId: doc.id, id: d.id });
 }
 
 /** Applies the last filter again with the same values. */
 export function repeatFilter() {
   const doc = activeDoc();
-  const layer = doc?.active;
+  const layer = doc?.target;
   if (!doc || !layer || !lastFilter) return;
   settle(doc);
   if (!canChange(doc, layer, "pixels")) return;

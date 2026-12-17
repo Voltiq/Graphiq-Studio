@@ -150,7 +150,7 @@ export function CurvesDialog({ doc }: { doc: Doc }) {
 
   const pick = (e: React.PointerEvent) => {
     const pos = imageAt(doc, e.clientX, e.clientY);
-    const layer = doc.active;
+    const layer = doc.target;
     if (!pos || !layer) return;
     const px = readPixel(doc, pos[0], pos[1], layer);
     if (!px || !px[3]) return;

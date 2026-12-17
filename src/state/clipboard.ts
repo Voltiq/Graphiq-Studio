@@ -157,7 +157,7 @@ function failed(what: string, e: unknown) {
 
 /** What Copy takes: the selection's box (or the whole canvas), from the layer or the whole image. */
 async function copy(doc: Doc, merged: boolean): Promise<boolean> {
-  const layer = merged ? null : doc.active;
+  const layer = merged ? null : doc.target;
   if (!merged && !layer) return false;
   const rect = doc.selection ? tightBounds(doc, doc.selection) : { x: 0, y: 0, w: doc.width, h: doc.height };
   if (!rect) {
@@ -216,7 +216,7 @@ export const clipboardCommands = {
 
   cut: async () => {
     const doc = activeDoc();
-    if (doc && canChange(doc, doc.active, "pixels") && (await copy(doc, false))) selectCommands.erase();
+    if (doc && canChange(doc, doc.target, "pixels") && (await copy(doc, false))) selectCommands.erase();
   },
 
   /** `here`: floating on the active layer, ready to move; `layer`: the same, on a new layer; `image`: a new document. */

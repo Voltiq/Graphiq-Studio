@@ -14,11 +14,11 @@
  */
 
 import { bindFrame, getGpu, giveMaskTexture, giveTileTexture, T, takeMaskTexture, takeTileTexture } from "./context";
-import { combine, commit, putSelection, tilesStep, type Doc, type FloatingView, type Layer } from "./document";
+import { combine, commit, maskChange, maskLayer, putSelection, tilesStep, type Doc, type FloatingView, type Layer } from "./document";
 import { bindTarget, createProgram, createTexture, deleteTexture, type Program } from "./gl";
 import type { Step } from "./history";
 import { clipRect, FULL, intersectRect, kindOf, knowTightBounds, rectMask, Selection, tightBounds, type MaskTile, type Rect } from "./selection";
-import { flush, unpremultiply } from "./renderer";
+import { flush, transformTiles, unpremultiply } from "./renderer";
 import { Tile } from "./tile";
 import { applyAffine, IDENTITY, isExact, type Affine } from "./xform";
 
@@ -583,6 +583,12 @@ export class Floating implements FloatingView {
         changes.set(idx, new Tile(overTile(layer.tiles[idx]?.tex() ?? null, top)));
       }
       steps.push(tilesStep(doc, layer, changes, label, icon));
+      // A whole layer takes its linked mask along (selected pixels leave it where it is).
+      const mask = layer.mask;
+      if (!this.selection && !this.pasted && mask?.linked) {
+        const tiles = transformTiles(doc, maskLayer(layer), m, doc.cols, doc.rows);
+        steps.push(maskChange(doc, layer, { ...mask, tiles, rev: mask.rev + 1 }, label, icon));
+      }
     }
     const before = this.selBefore;
     const after = this.selection ? transformSelection(doc, this.selection, this.box, m) : null;

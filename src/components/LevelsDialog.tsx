@@ -55,7 +55,7 @@ export function LevelsDialog({ doc }: { doc: Doc }) {
 
   const pick = (e: React.PointerEvent) => {
     const at = imageAt(doc, e.clientX, e.clientY);
-    const layer = doc.active;
+    const layer = doc.target;
     if (!at || !layer || !picker) return;
     const px = readPixel(doc, at[0], at[1], layer);
     if (!px || !px[3]) return;

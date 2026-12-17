@@ -12,7 +12,13 @@ import {
   deleteLayer,
   duplicateLayer,
   groupLayers,
+  maskChange,
+  maskLayer,
+  maskStep,
   removeStep,
+  setMaskProps,
+  tilesStep,
+  vectorMaskStep,
   mapPixels,
   moveLayer,
   moveLayerTo,
@@ -30,7 +36,9 @@ import {
 import { forgetSelection } from "./select";
 import { Floating } from "../engine/floating";
 import { blankDoc, decode, docFromImage, encode, FORMAT_INFO, type ExportFormat } from "../engine/io";
-import { freeCompTexture, mergeTiles, transformTiles, type Affine } from "../engine/renderer";
+import { fillMask, freeCompTexture, mergeTiles, pruneVectorMasks, transformTiles, type Affine } from "../engine/renderer";
+import { ADJUST, adjustTiles } from "../engine/adjust";
+import type { Tile } from "../engine/tile";
 import { enforceBudget } from "../engine/tile";
 import { baseName, errorText, readFile, saveBytes, stripExtension } from "../lib/api";
 import { t } from "../lib/i18n";
@@ -114,6 +122,7 @@ export async function closeDoc(doc: Doc): Promise<boolean> {
   const i = app.docs.indexOf(doc);
   app.docs.splice(i, 1);
   forgetSelection(doc);
+  pruneVectorMasks(doc, true);
   doc.dispose(freeCompTexture);
   if (app.activeDocId === doc.id) app.activeDocId = app.docs[Math.min(i, app.docs.length - 1)]?.id ?? null;
   changed();
@@ -213,7 +222,10 @@ export function goToHistory(doc: Doc, count: number) {
 /** Keeps GPU memory in check after an edit: older history moves to memory. */
 export function afterEdit() {
   const inUse = new Set<import("../engine/tile").Tile>();
-  for (const d of app.docs) d.tilesInUse(inUse);
+  for (const d of app.docs) {
+    d.tilesInUse(inUse);
+    pruneVectorMasks(d);
+  }
   enforceBudget(app.prefs.gpuTileBudget, inUse);
 }
 
@@ -227,6 +239,13 @@ function withDoc(fn: (doc: Doc, layer: Layer) => void) {
   fn(doc, layer);
   afterEdit();
   changed();
+}
+
+/** A colour as it paints on `layer`: its grey on a mask, itself anywhere else. */
+export function maskInk<C extends { r: number; g: number; b: number }>(layer: Layer | undefined, c: C): C {
+  if (!layer || layer.id >= 0) return c;
+  const y = Math.round(0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b);
+  return { ...c, r: y, g: y, b: y };
 }
 
 /** Says why the active layer can't be changed this way, or returns true when it can. */
@@ -334,6 +353,117 @@ export const layerCommands = {
   flipV: () => withDoc((doc, layer) => transformLayer(doc, layer, [1, 0, 0, -1, 0, doc.height], t("Flip layer vertically"))),
 };
 
+// ----- Masks -----
+
+/** The active layer, if it can take a mask change; says why not otherwise. */
+function maskable(doc: Doc): Layer | null {
+  const layer = doc.active;
+  if (!layer || !canChange(doc, layer, "all")) return null;
+  return layer;
+}
+
+export const maskCommands = {
+  /** Adds a mask that shows the selection (or everything); `hide`: that hides it (or everything). */
+  add: (hide = false) =>
+    withDoc((doc) => {
+      const layer = maskable(doc);
+      if (!layer) return;
+      if (layer.mask) return void toast({ kind: "info", title: t("“{0}” already has a mask", layer.name) });
+      const blank: Layer = { ...newLayer(doc, ""), tiles: new Array(doc.tileCount).fill(null) };
+      let tiles: (Tile | null)[] = blank.tiles;
+      if (doc.selection) {
+        // The selection painted in white on a mask that hides the rest (or in black on one that shows it).
+        const changes = fillMask(doc, blank, doc.selection.tiles, hide ? [0, 0, 0, 1] : [1, 1, 1, 1]);
+        tiles = blank.tiles.map((_, i) => changes.get(i)?.retain() ?? null);
+      }
+      const fill: 0 | 1 = doc.selection ? (hide ? 1 : 0) : hide ? 0 : 1;
+      maskStep(doc, layer, { tiles, fill, enabled: true, linked: true, rev: 0 }, hide ? t("Add mask (hide)") : t("Add mask"));
+      doc.maskEditing = true;
+    }),
+  remove: () =>
+    withDoc((doc) => {
+      const layer = maskable(doc);
+      if (layer?.mask) maskStep(doc, layer, undefined, t("Delete mask"), "trash-2");
+    }),
+  /** Bakes the mask into the layer's pixels and takes it away. */
+  apply: () =>
+    withDoc((doc) => {
+      const layer = maskable(doc);
+      if (!layer?.mask) return;
+      if (layer.children) return void toast({ kind: "info", title: t("A group's mask can't be applied"), description: t("Merge the group first.") });
+      const plain: Layer = { ...layer, mask: { ...layer.mask, enabled: true }, vmask: undefined, opacity: 1, blend: "normal", visible: true };
+      const merged = mergeTiles(doc, [plain], false);
+      const changes = new Map<number, Tile | null>();
+      merged.forEach((t, i) => {
+        if (t !== layer.tiles[i]) changes.set(i, t);
+      });
+      const steps = [tilesStep(doc, layer, changes, t("Apply mask"), "square-dashed"), maskChange(doc, layer, undefined, t("Apply mask"))];
+      // mergeTiles held each new tile once; the step holds its own.
+      merged.forEach((t) => t?.release());
+      commit(doc, combine(t("Apply mask"), "square-dashed", steps));
+    }),
+  /** Swaps what the mask shows and hides. */
+  invert: () =>
+    withDoc((doc) => {
+      const layer = maskable(doc);
+      const m = layer?.mask;
+      if (!layer || !m) return;
+      // All of it, whatever is selected: the fill flips too.
+      const sel = doc.selection;
+      doc.selection = null;
+      let changes: Map<number, Tile | null>;
+      try {
+        changes = adjustTiles(doc, maskLayer(layer), ADJUST.invert, {}, null);
+      } finally {
+        doc.selection = sel;
+      }
+      const tiles = m.tiles.map((t, i) => (changes.has(i) ? (changes.get(i)?.retain() ?? null) : (t?.retain() ?? null)));
+      maskStep(doc, layer, { ...m, tiles, fill: m.fill ? 0 : 1, rev: m.rev + 1 }, t("Invert mask"), "contrast");
+    }),
+  toggle: () =>
+    withDoc((doc) => {
+      const layer = maskable(doc);
+      if (layer?.mask) setMaskProps(doc, layer, { enabled: !layer.mask.enabled }, layer.mask.enabled ? t("Turn mask off") : t("Turn mask on"));
+    }),
+  toggleLink: () =>
+    withDoc((doc) => {
+      const layer = maskable(doc);
+      if (layer?.mask) setMaskProps(doc, layer, { linked: !layer.mask.linked }, layer.mask.linked ? t("Unlink mask") : t("Link mask"));
+    }),
+  /** Masks the layer by the path shown in the Paths panel. */
+  addVector: () =>
+    withDoc((doc) => {
+      const layer = maskable(doc);
+      if (!layer) return;
+      const path = doc.paths.find((p) => p.id === doc.pathId);
+      if (!path) return void toast({ kind: "info", title: t("Pick a path first"), description: t("Draw one with the Pen (P), or pick one in the Paths panel.") });
+      vectorMaskStep(doc, layer, { pathId: path.id, enabled: true }, t("Add vector mask"));
+    }),
+  removeVector: () =>
+    withDoc((doc) => {
+      const layer = maskable(doc);
+      if (layer?.vmask) vectorMaskStep(doc, layer, undefined, t("Delete vector mask"));
+    }),
+  toggleVector: () =>
+    withDoc((doc) => {
+      const layer = maskable(doc);
+      if (layer?.vmask) setMaskProps(doc, layer, { vector: !layer.vmask.enabled }, layer.vmask.enabled ? t("Turn vector mask off") : t("Turn vector mask on"));
+    }),
+  /** Edit the mask (true) or the layer's pixels (false). */
+  edit: (mask: boolean) =>
+    withDoc((doc, layer) => {
+      doc.maskEditing = mask && !!layer.mask;
+      doc.touch();
+    }),
+  /** Shows the mask in grey on the canvas, or the image again. */
+  view: () =>
+    withDoc((doc, layer) => {
+      doc.viewMask = !doc.viewMask && !!(layer.mask || layer.vmask);
+      doc.markAllDirty();
+      doc.touch();
+    }),
+};
+
 function nextGroupName(doc: Doc): string {
   const all = doc.allLayers;
   const names = new Set(all.map((l) => l.name));
@@ -353,7 +483,7 @@ function selectRow(doc: Doc, layer: Layer | null, step: number) {
 
 function transformLayer(doc: Doc, layer: Layer, m: Affine, label: string) {
   if (!canChange(doc, layer, "position")) return;
-  const moved = mapPixels(layer, (l) => transformTiles(doc, l, m, doc.cols, doc.rows));
+  const moved = mapPixels(layer, (l) => transformTiles(doc, l, m, doc.cols, doc.rows), "linked");
   const list = doc.siblingsOf(layer);
   spliceLayers(doc, list, list.indexOf(layer), 1, [moved], doc.activeId === layer.id ? moved.id : doc.activeId, label, "flip-horizontal-2");
 }

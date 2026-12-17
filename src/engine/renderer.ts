@@ -14,7 +14,8 @@ import { DAB_STRIDE } from "./dynamics";
 import { tipImage } from "./tips";
 import { onFreeComposite, type Doc, type Layer, type Stroke } from "./document";
 import { bindTarget, createTexture, deleteTexture } from "./gl";
-import { drawSelection, FULL, type Selection } from "./selection";
+import { drawSelection, FULL, maskFromShape, type MaskTile, type Selection } from "./selection";
+import { isEmptyPath, pathBounds, toPath2D, type VectorPath } from "./paths";
 import { Tile } from "./tile";
 
 const freeComp: WebGLTexture[] = [];
@@ -62,6 +63,16 @@ interface Pass {
   srcTex?: WebGLTexture | null;
   /** Mixes the backdrop towards the source by the opacity instead of blending (a pass-through group's opacity). */
   lerp?: boolean;
+  /** The layer mask: 1 where it has no pixels here (`maskFill` decides), 2 with `maskTex`. */
+  maskKind?: 0 | 1 | 2;
+  maskTex?: WebGLTexture | null;
+  maskFill?: number;
+  /** The stroke goes on the mask, not the layer. */
+  strokeOnMask?: boolean;
+  /** The vector mask's coverage here. */
+  vmask?: MaskTile;
+  /** Draws the mask in grey instead. */
+  showMask?: boolean;
 }
 
 /** Binds the composite program and what stays the same for every pass of tile `idx`. */
@@ -80,6 +91,8 @@ function beginPasses(doc: Doc, idx: number, withStroke: boolean) {
   gl.uniform1i(u.u_sel, 3);
   gl.uniform1i(u.u_float, 4);
   gl.uniform1i(u.u_strokeTarget, 5);
+  gl.uniform1i(u.u_mask, 6);
+  gl.uniform1i(u.u_vmask, 7);
   gl.uniform2f(u.u_origin, x, y);
   if (withStroke) bindSelection(u, doc.selection, idx);
 }
@@ -110,6 +123,16 @@ function drawPass(back: WebGLTexture | null, pass: Pass, to: WebGLTexture) {
   gl.uniform1i(u.u_hasFloat, pass.floatTex ? 1 : 0);
   gl.activeTexture(gl.TEXTURE5);
   gl.bindTexture(gl.TEXTURE_2D, pass.targetTex ?? null);
+  gl.activeTexture(gl.TEXTURE6);
+  gl.bindTexture(gl.TEXTURE_2D, pass.maskTex ?? null);
+  gl.uniform1i(u.u_maskKind, pass.maskKind ?? 0);
+  gl.uniform1f(u.u_maskFill, pass.maskFill ?? 1);
+  gl.uniform1i(u.u_strokeOnMask, pass.strokeOnMask ? 1 : 0);
+  gl.activeTexture(gl.TEXTURE7);
+  const v = pass.vmask;
+  gl.bindTexture(gl.TEXTURE_2D, v && v !== FULL ? v : null);
+  gl.uniform1i(u.u_vmaskKind, v === undefined ? 0 : v === FULL ? 1 : v ? 2 : 3);
+  gl.uniform1i(u.u_showMask, pass.showMask ? 1 : 0);
   gl.activeTexture(gl.TEXTURE0);
   gl.uniform1f(u.u_opacity, pass.opacity);
   gl.uniform1i(u.u_mode, pass.mode);
@@ -119,11 +142,73 @@ function drawPass(back: WebGLTexture | null, pass: Pass, to: WebGLTexture) {
 
 function endPasses() {
   const { gl } = getGpu();
-  gl.activeTexture(gl.TEXTURE4);
-  gl.bindTexture(gl.TEXTURE_2D, null);
-  gl.activeTexture(gl.TEXTURE5);
-  gl.bindTexture(gl.TEXTURE_2D, null);
+  for (const unit of [gl.TEXTURE4, gl.TEXTURE5, gl.TEXTURE6, gl.TEXTURE7]) {
+    gl.activeTexture(unit);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  }
   gl.activeTexture(gl.TEXTURE0);
+}
+
+// ----- Vector masks -----
+
+/** Each layer's vector mask as coverage tiles, made again when its path or the canvas changes. */
+const vectorMasks = new Map<string, { path: VectorPath; w: number; h: number; tiles: MaskTile[] }>();
+
+function freeMaskTiles(tiles: MaskTile[]) {
+  for (const t of tiles) if (t && t !== FULL) giveMaskTexture(t);
+}
+
+/** The coverage of a layer's vector mask, or null when it has none (or its path is gone). */
+function vectorMaskTiles(doc: Doc, layer: Layer): MaskTile[] | null {
+  const v = layer.vmask;
+  const path = v && doc.paths.find((p) => p.id === v.pathId);
+  const key = `${doc.id}:${layer.id}`;
+  const had = vectorMasks.get(key);
+  if (!path) return null;
+  if (had && had.path === path && had.w === doc.width && had.h === doc.height) return had.tiles;
+  if (had) freeMaskTiles(had.tiles);
+  const b = pathBounds(path);
+  const shape = toPath2D(path);
+  const tiles = b && !isEmptyPath(path) ? maskFromShape(doc, { x: Math.floor(b.x) - 1, y: Math.floor(b.y) - 1, w: Math.ceil(b.w) + 3, h: Math.ceil(b.h) + 3 }, (ctx) => ctx.fill(shape)) : new Array<MaskTile>(doc.tileCount).fill(null);
+  vectorMasks.set(key, { path, w: doc.width, h: doc.height, tiles });
+  return tiles;
+}
+
+/** Frees vector masks no layer of `doc` uses any more. */
+export function pruneVectorMasks(doc: Doc, closing = false) {
+  const live = new Set(closing ? [] : doc.allLayers.filter((l) => l.vmask).map((l) => `${doc.id}:${l.id}`));
+  for (const [key, v] of vectorMasks) {
+    if (!key.startsWith(`${doc.id}:`) || live.has(key)) continue;
+    freeMaskTiles(v.tiles);
+    vectorMasks.delete(key);
+  }
+}
+
+/** Marks the tiles of layers whose vector mask's path changed (the pen edits paths in place of steps while dragging). */
+function syncVectorMasks(doc: Doc) {
+  for (const l of doc.allLayers) {
+    if (!l.vmask) continue;
+    const had = vectorMasks.get(`${doc.id}:${l.id}`);
+    const path = doc.paths.find((p) => p.id === l.vmask!.pathId);
+    if ((had?.path ?? null) !== (path ?? null) && (had || path)) {
+      doc.markLayerDirty(l);
+      if (!path && had) {
+        freeMaskTiles(had.tiles);
+        vectorMasks.delete(`${doc.id}:${l.id}`);
+      }
+    }
+  }
+}
+
+/** Makes the vector masks the layers of `list` need, before compositing starts (making one uses other programs). */
+function prepareVectorMasks(c: Composer, list: Layer[]) {
+  for (const l of list) {
+    if (l.vmask?.enabled && (l.visible || c.force?.has(l) || c.showMask === l)) {
+      const tiles = vectorMaskTiles(c.doc, l);
+      if (tiles) (c.vmasks ??= new Map()).set(l, tiles);
+    }
+    if (l.children) prepareVectorMasks(c, l.children);
+  }
 }
 
 /**
@@ -142,7 +227,35 @@ interface Composer {
   /** The bottom layer drawn as Normal at full opacity (its own are kept on the merged layer). */
   base?: Layer;
   passes: number;
+  vmasks?: Map<Layer, MaskTile[]>;
+  /** The layer whose mask is shown in grey instead of the image. */
+  showMask?: Layer;
+  /** Leaves masks out (applying a mask works out the layer's pixels without its other mask). */
+  noMasks?: boolean;
 }
+
+/** A layer's masks for this tile, onto its pass. */
+function maskInto(c: Composer, l: Layer, pass: Pass, force = false) {
+  const m = l.mask;
+  if (m && (m.enabled || force) && !c.noMasks) {
+    const own = m.tiles[c.idx]?.tex() ?? null;
+    const preview = c.live && c.doc.adjusting?.layerId === -l.id ? c.adjTex : undefined;
+    pass.maskTex = preview ?? own;
+    pass.maskKind = pass.maskTex ? 2 : 1;
+    pass.maskFill = m.fill;
+    const s = c.live ? c.doc.stroke : null;
+    if (s && s.layerId === -l.id && s.tiles.has(c.idx)) {
+      pass.strokeTex = s.tiles.get(c.idx);
+      pass.stroke = s;
+      pass.strokeOnMask = true;
+      pass.targetTex = c.targetTex;
+    }
+  }
+  const v = l.vmask && (l.vmask.enabled || force) && !c.noMasks ? c.vmasks?.get(l) : undefined;
+  if (v) pass.vmask = v[c.idx];
+}
+
+const hasMask = (c: Composer, l: Layer) => !c.noMasks && (!!l.mask?.enabled || (!!l.vmask?.enabled && !!c.vmasks?.has(l)));
 
 /** Whether a layer shows anything in the tile. */
 function shows(c: Composer, l: Layer): boolean {
@@ -172,6 +285,12 @@ function leafPass(c: Composer, l: Layer): Pass {
   return pass;
 }
 
+function leafWithMasks(c: Composer, l: Layer): Pass {
+  const pass = leafPass(c, l);
+  maskInto(c, l, pass);
+  return pass;
+}
+
 /**
  * Draws the layers of `list` that show, bottom first, over `back`. The last pass goes into `out`
  * when given, else into a temporary texture; the result is returned. `back` is the caller's: it's
@@ -183,21 +302,26 @@ function composeList(c: Composer, list: Layer[], back: WebGLTexture | null, out:
   items.forEach((l, i) => {
     const to = out && i === items.length - 1 ? out : takeTileTexture();
     if (!l.children) {
-      drawPass(cur, leafPass(c, l), to);
+      drawPass(cur, leafWithMasks(c, l), to);
       c.passes++;
-    } else if (l.passThrough && l.opacity >= 1 && c.base !== l) {
+    } else if (l.passThrough && l.opacity >= 1 && c.base !== l && !hasMask(c, l)) {
       // Its layers blend into what's below as if they weren't in a group.
       composeList(c, l.children, cur, to);
     } else if (l.passThrough && c.base !== l) {
+      // Faded (or masked) as a whole, back towards what was below.
       const inner = composeList(c, l.children, cur, null)!;
-      drawPass(cur, { tile: null, srcTex: inner, opacity: l.opacity, mode: 0, lerp: true }, to);
+      const pass: Pass = { tile: null, srcTex: inner, opacity: l.opacity, mode: 0, lerp: true };
+      maskInto(c, l, pass);
+      drawPass(cur, pass, to);
       giveTileTexture(inner);
       c.passes++;
     } else {
       // Its layers are drawn on their own, and the result blends in like one layer.
       const inner = composeList(c, l.children, null, null)!;
       const base = c.base === l;
-      drawPass(cur, { tile: null, srcTex: inner, opacity: base ? 1 : l.opacity, mode: base ? 0 : BLEND_INDEX[l.blend] }, to);
+      const pass: Pass = { tile: null, srcTex: inner, opacity: base ? 1 : l.opacity, mode: base ? 0 : BLEND_INDEX[l.blend] };
+      maskInto(c, l, pass);
+      drawPass(cur, pass, to);
       giveTileTexture(inner);
       c.passes++;
     }
@@ -210,6 +334,7 @@ function composeList(c: Composer, list: Layer[], back: WebGLTexture | null, out:
 /** Composites `list` for tile `idx` into `target`; false when nothing in it shows there. */
 function composeInto(c: Composer, list: Layer[], target: WebGLTexture): boolean {
   if (!list.some((l) => shows(c, l))) return false;
+  prepareVectorMasks(c, list);
   beginPasses(c.doc, c.idx, c.live && !!c.doc.stroke);
   composeList(c, list, null, target);
   endPasses();
@@ -221,6 +346,8 @@ export function compositeTile(doc: Doc, idx: number): number {
   const { gl } = getGpu();
   doc.compVersion++;
   const c: Composer = { doc, idx, live: true, passes: 0 };
+  const viewed = doc.viewMask ? doc.active : undefined;
+  if (viewed && (viewed.mask || viewed.vmask)) return showMaskTile(c, viewed);
   if (!doc.layers.some((l) => shows(c, l))) {
     if (doc.comp[idx]) freeCompTexture(doc.comp[idx]!);
     doc.comp[idx] = null;
@@ -231,13 +358,35 @@ export function compositeTile(doc: Doc, idx: number): number {
   // The preview renders first: it uses a program of its own.
   const adj = doc.adjusting;
   const adjLayer = adj ? doc.layer(adj.layerId) : undefined;
-  if (adj && adjLayer && shows(c, adjLayer)) c.adjTex = adj.render(idx);
+  // An adjustment of a mask: its owner's visibility is what counts.
+  if (adj && adjLayer && (adj.layerId < 0 ? doc.shows(adjLayer) : shows(c, adjLayer))) c.adjTex = adj.render(idx);
   // So does the stroke's target.
   c.targetTex = s?.mode === 3 && s.target && s.tiles.has(idx) ? s.target(idx) : null;
   composeInto(c, doc.layers, comp);
   gl.bindTexture(gl.TEXTURE_2D, comp);
   gl.generateMipmap(gl.TEXTURE_2D);
   return c.passes;
+}
+
+/** A composite tile showing a layer's masks in grey (Alt+click on the mask's thumbnail). */
+function showMaskTile(c: Composer, layer: Layer): number {
+  const { doc, idx } = c;
+  const { gl } = getGpu();
+  const comp = (doc.comp[idx] ??= takeCompTexture());
+  const s = doc.stroke;
+  const adj = doc.adjusting;
+  if (adj && adj.layerId === -layer.id) c.adjTex = adj.render(idx);
+  c.targetTex = s?.mode === 3 && s.target && s.tiles.has(idx) ? s.target(idx) : null;
+  c.showMask = layer;
+  prepareVectorMasks(c, [layer]);
+  beginPasses(doc, idx, !!s);
+  const pass: Pass = { tile: null, srcTex: null, opacity: 1, mode: 0, showMask: true };
+  maskInto(c, layer, pass, true);
+  drawPass(null, pass, comp);
+  endPasses();
+  gl.bindTexture(gl.TEXTURE_2D, comp);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  return 1;
 }
 
 /** `layers` (groups and all) merged for tile `idx` into `target`; false when nothing shows there. */
@@ -267,6 +416,7 @@ export function mergeTiles(doc: Doc, layers: Layer[], asBase = true): (Tile | nu
  */
 export function processDirty(doc: Doc, visible: number[] | null, budget = 600, ms = Infinity): boolean {
   doc.floating?.syncDirect();
+  syncVectorMasks(doc);
   if (doc.dirty.size === 0) return false;
   let spent = 0;
   const until = performance.now() + ms;
@@ -804,7 +954,10 @@ export function thumbnail(doc: Doc, layer: Layer | null, maxW: number, maxH: num
   if (!layer) flush(doc);
   const target = createTexture(gl, w, h);
   bindTarget(gl, target, w, h);
-  gl.clearColor(0, 0, 0, 0);
+  // A mask is drawn over its fill: white where it shows the layer, black where it hides it.
+  const fill = layer && layer.id < 0 ? doc.owner(layer).mask?.fill : undefined;
+  if (fill !== undefined) gl.clearColor(fill, fill, fill, 1);
+  else gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.useProgram(g.copy.program);
   gl.bindVertexArray(g.quad);

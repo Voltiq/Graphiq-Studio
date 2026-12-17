@@ -37,7 +37,7 @@ export function AdjustDialog({ doc, def }: { doc: Doc; def: AdjustDef }) {
   lutRef.current = lut;
 
   useEffect(() => {
-    const layer = doc.active;
+    const layer = doc.target;
     if (!layer) return;
     const p = new AdjustPreview(doc, layer, def, valuesRef.current, lutRef.current);
     live.current = p;

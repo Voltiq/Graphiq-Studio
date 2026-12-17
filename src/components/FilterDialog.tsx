@@ -36,7 +36,7 @@ export function FilterDialog({ doc, def }: { doc: Doc; def: FilterDef }) {
   valuesRef.current = values;
 
   useEffect(() => {
-    const layer = doc.active;
+    const layer = doc.target;
     if (!layer) return;
     const s = startSession(doc, layer, def, valuesRef.current);
     if (!s) {

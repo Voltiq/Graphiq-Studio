@@ -165,6 +165,17 @@ uniform bool u_lerp;
 uniform vec2 u_origin;
 uniform sampler2D u_float;
 uniform bool u_hasFloat;
+// The layer mask: 0 none, 1 no pixels here (its fill decides), 2 a tile.
+uniform int u_maskKind;
+uniform sampler2D u_mask;
+uniform float u_maskFill;
+// The stroke being painted goes on the mask, not the layer.
+uniform bool u_strokeOnMask;
+// The vector mask: 0 none, 1 all inside, 2 a coverage tile, 3 all outside.
+uniform int u_vmaskKind;
+uniform sampler2D u_vmask;
+// Shows the mask in grey instead of the layer.
+uniform bool u_showMask;
 in vec2 v_uv;
 in vec2 v_px;
 out vec4 o;
@@ -179,10 +190,24 @@ void main() {
     vec4 f = texelFetch(u_float, p, 0);
     src = f + src * (1.0 - f.a);
   }
-  if (u_strokeMode > 0) src = applyStroke(src, texelFetch(u_stroke, p, 0), selAt(p), u_strokeMode, u_strokeColor, u_strokeOpacity, u_strokeWet, u_strokeMode == 3 ? texelFetch(u_strokeTarget, p, 0) : src);
+  vec4 stroke = u_strokeMode > 0 ? texelFetch(u_stroke, p, 0) : vec4(0.0);
+  if (u_strokeMode > 0 && !u_strokeOnMask) src = applyStroke(src, stroke, selAt(p), u_strokeMode, u_strokeColor, u_strokeOpacity, u_strokeWet, u_strokeMode == 3 ? texelFetch(u_strokeTarget, p, 0) : src);
+  float m = 1.0;
+  if (u_maskKind > 0) {
+    vec4 mt = u_maskKind == 2 ? texelFetch(u_mask, p, 0) : vec4(0.0);
+    if (u_strokeOnMask && u_strokeMode > 0) mt = applyStroke(mt, stroke, selAt(p), u_strokeMode, u_strokeColor, u_strokeOpacity, u_strokeWet, u_strokeMode == 3 ? texelFetch(u_strokeTarget, p, 0) : mt);
+    // Its brightness over its fill.
+    m = clamp(dot(mt.rgb, vec3(0.2126, 0.7152, 0.0722)) + (1.0 - mt.a) * u_maskFill, 0.0, 1.0);
+  }
+  if (u_vmaskKind == 2) m *= texelFetch(u_vmask, p, 0).r;
+  else if (u_vmaskKind == 3) m = 0.0;
+  if (u_showMask) {
+    o = vec4(vec3(m), 1.0);
+    return;
+  }
   // A pass-through group's opacity: its layers already blended into the backdrop.
-  if (u_lerp) o = mix(back, src, u_opacity);
-  else o = composite(back, src * u_opacity, u_mode, u_origin + v_px);
+  if (u_lerp) o = mix(back, src, u_opacity * m);
+  else o = composite(back, src * (u_opacity * m), u_mode, u_origin + v_px);
 }`;
 
 /** Bakes a finished stroke into a layer tile. */

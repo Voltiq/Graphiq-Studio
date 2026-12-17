@@ -33,7 +33,7 @@ import { maskFromShape, type SelectMode } from "../engine/selection";
 import { t } from "../lib/i18n";
 import { toast } from "../lib/toast";
 import { activeDoc, app, bump, type Rgba } from "./app";
-import { afterEdit, canChange, changed, settle } from "./editor";
+import { afterEdit, canChange, changed, maskInk, settle } from "./editor";
 import { applyShape } from "./select";
 
 const KEY = "graphiq-studio.pen";
@@ -408,20 +408,20 @@ export const pathCommands = {
   /** Fills the inside of the active path with the primary colour, on the active layer, within the selection. */
   fill: () =>
     withPath((doc, p) => {
-      const layer = doc.active;
+      const layer = doc.target;
       if (!canChange(doc, layer, "pixels")) return;
       if (!layer.visible) return hidden();
       const b = pathBounds(p);
       if (!b || isEmptyPath(p)) return nothing();
       const shape = toPath2D(p);
       const mask = maskFromShape(doc, { x: Math.floor(b.x) - 1, y: Math.floor(b.y) - 1, w: Math.ceil(b.w) + 3, h: Math.ceil(b.h) + 3 }, (ctx) => ctx.fill(shape));
-      const changes = fillMask(doc, layer, mask, rgba(app.primary));
+      const changes = fillMask(doc, layer, mask, rgba(maskInk(layer, app.primary)));
       if (changes.size) commit(doc, tilesStep(doc, layer, changes, t("Fill path"), "paint-bucket"));
     }),
   /** Paints along the active path with the paintbrush's settings and the primary colour. */
   stroke: () =>
     withPath((doc, p) => {
-      const layer = doc.active;
+      const layer = doc.target;
       if (!canChange(doc, layer, "pixels")) return;
       if (!layer.visible) return hidden();
       if (isEmptyPath(p)) return nothing();
@@ -430,7 +430,7 @@ export const pathCommands = {
         doc,
         layer.id,
         1,
-        rgba(app.primary),
+        rgba(maskInk(layer, app.primary)),
         s.opacity,
         { size: s.size, hardness: s.hardness, flow: s.flow, spacing: s.spacing, smoothing: 0, pressureSize: s.pressureSize || penTool.simulatePressure, pressureFlow: s.pressureFlow, aliased: false },
         false,

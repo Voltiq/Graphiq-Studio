@@ -7,7 +7,7 @@ import { toImage, zoomAbout } from "../engine/view";
 import { t } from "../lib/i18n";
 import { toast } from "../lib/toast";
 import { activeDoc, app, bump, isMoveTool, paintSettings, rememberColor, retouchSettings, type Rgba } from "../state/app";
-import { afterEdit, canChange, changed, settle } from "../state/editor";
+import { afterEdit, canChange, changed, maskInk, settle } from "../state/editor";
 import { applyAffine, Floating, type Affine } from "../engine/floating";
 import { IDENTITY } from "../engine/xform";
 import type { Rect } from "../engine/selection";
@@ -655,10 +655,10 @@ export function Viewport({ doc }: { doc: Doc }) {
       drag.current = { kind: "lasso", points: [[ix, iy]], mode: modeFor(e) };
       return;
     }
-    if ((tool === "paint-bucket" || tool === "gradient") && !canChange(d, d.active, "pixels")) return;
+    if ((tool === "paint-bucket" || tool === "gradient") && !canChange(d, d.target, "pixels")) return;
     if (tool === "paint-bucket") {
       // Shift fills matching colours everywhere; Ctrl looks at the whole image (or the layer, when the option is on).
-      bucketFill(d, ix, iy, secondary ? app.secondary : app.primary, { global: e.shiftKey || app.bucket.global, sampleImage: e.ctrlKey !== app.bucket.sampleImage });
+      bucketFill(d, ix, iy, maskInk(d.target, secondary ? app.secondary : app.primary), { global: e.shiftKey || app.bucket.global, sampleImage: e.ctrlKey !== app.bucket.sampleImage });
       return;
     }
     const rs = retouchSettings(tool);
@@ -669,7 +669,7 @@ export function Viewport({ doc }: { doc: Doc }) {
         moveSource(d, ix, iy);
         return;
       }
-      if (!canChange(d, d.active, "pixels")) return;
+      if (!canChange(d, d.target, "pixels")) return;
       const r = tool === "smudge" ? SmudgeStroke.start(d, ix, iy, rs) : RetouchStroke.start(d, tool, ix, iy, rs);
       if (!r) return;
       // Red-eye works on a click.
@@ -683,7 +683,7 @@ export function Viewport({ doc }: { doc: Doc }) {
       capture();
       // Inside the selection: drag it to where the replacement comes from. Elsewhere: draw the area.
       if (insideSelection(d, ix, iy)) {
-        if (!canChange(d, d.active, "pixels")) return;
+        if (!canChange(d, d.target, "pixels")) return;
         const p = PatchDrag.begin(d, ix, iy, app.clone.sampleAll);
         if (p) {
           drag.current = { kind: "patch", p };
@@ -767,7 +767,7 @@ export function Viewport({ doc }: { doc: Doc }) {
       return;
     }
     const s = paintSettings(tool);
-    const layer = d.active;
+    const layer = d.target;
     if (!s || !layer) return;
     if (!app.quickMask && !canChange(d, layer, "pixels")) return;
     if (!layer.visible && !app.quickMask) {
@@ -776,7 +776,8 @@ export function Viewport({ doc }: { doc: Doc }) {
     }
     capture();
     const erase = tool === "eraser";
-    const c = secondary ? app.secondary : app.primary;
+    // On a mask, colours paint as their grey.
+    const c = maskInk(layer, secondary ? app.secondary : app.primary);
     // Quick mask: painting selects, erasing (or the right button) deselects.
     const mask = app.quickMask;
     const mode = erase || (mask && secondary) ? 2 : 1;
