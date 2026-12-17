@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.5 — 2026-12-17
+
+Liquify.
+
+### Added
+- **Liquify** (Effects ▸ Liquify…): brushes that move the layer's pixels while the dialog is open.
+  - **Push** (W): drags the pixels along with the brush.
+  - **Twirl clockwise** (C) and **Twirl anticlockwise** (Alt+C): turn the pixels under the brush.
+  - **Pucker** (S) and **Bloat** (B): draw the pixels in towards the middle of the brush, or push
+    them out.
+  - **Reconstruct** (R): puts what's under the brush back the way it was, a little at a time.
+  - **Freeze** (F) and **Thaw** (D): paint a mask that keeps the other brushes off. It shows tinted
+    red, which you can turn off. **Thaw all** clears it.
+- **Brush controls:** Size (2 to 4000 px; [ and ] change it), Pressure, and Rate. A pen's pressure
+  counts too. Twirl, Pucker, Bloat, Reconstruct and the freeze brushes keep working while you hold
+  the brush still.
+- **While the dialog is open:** the wheel zooms the canvas, and Space+drag pans it. **Restore all**
+  takes every change back.
+- **OK** puts it down as one "Liquify" step; Cancel leaves the layer as it was.
+- **How it's drawn:** what the brushes paint is a field of offsets on the GPU, in 32-bit floats, at up
+  to 2048 points a side. Pixels are read between their neighbours, so long pushes stay smooth, and
+  only the tiles under the brush are drawn again.
+
 ## 0.7.4 — 2026-12-17
 
 Warp.

@@ -24,6 +24,7 @@ import { canStyle, styleCommands } from "./style";
 import { resizeCommands } from "./resize";
 import { freeTransform } from "./transform";
 import { warpCommand } from "./warp";
+import { openLiquify } from "./liquify";
 import { EFFECT_ICONS, EFFECT_KINDS, EFFECT_NAMES } from "../engine/effects";
 
 export interface Command {
@@ -215,6 +216,7 @@ function commandList(): Command[] {
     { id: "layer.mergeDown", label: t("Merge layer down / merge group"), icon: "merge", keys: ["Ctrl+M"], enabled: hasLayerBelow, run: layerCommands.mergeDown },
     { id: "layer.toggle", label: t("Show or hide layer"), icon: "eye", keys: ["Ctrl+,"], enabled: hasDoc, run: layerCommands.toggleVisible },
     { id: "layer.flipH", label: t("Flip layer horizontal"), icon: "flip-horizontal-2", enabled: hasDoc, run: layerCommands.flipH },
+    { id: "filter.liquify", label: t("Liquify…"), icon: "waves", enabled: hasDoc, run: openLiquify },
     { id: "edit.warp", label: t("Warp"), icon: "waves", enabled: hasDoc, run: () => warpCommand(activeDoc()) },
     { id: "edit.freeTransform", label: t("Free transform"), icon: "scaling", keys: ["Ctrl+T"], enabled: hasDoc, run: () => freeTransform(activeDoc()) },
     { id: "layer.rotateZoom", label: t("Rotate / zoom layer…"), icon: "rotate-cw-square", keys: ["Ctrl+Shift+Z"], enabled: hasDoc, run: resizeCommands.rotateZoom },
@@ -344,7 +346,7 @@ export const MENUS: { id: string; label: string; items: MenuEntry[] }[] = [
       ...ADJUST_MENU.flatMap((id) => (id === "-" ? ["-"] : id === "gradientMap" ? [`adjust.${id}`, "filter.shadowsHighlights"] : [`adjust.${id}`])),
     ],
   },
-  { id: "effects", label: "Effects", items: ["filter.repeat", "filter.live", "filter.clearLive", "-", ...EFFECTS_MENU.map((m) => ({ label: m.label, icon: m.icon, items: m.items.map((id) => `filter.${id}`) }))] },
+  { id: "effects", label: "Effects", items: ["filter.repeat", "filter.live", "filter.clearLive", "-", "filter.liquify", "-", ...EFFECTS_MENU.map((m) => ({ label: m.label, icon: m.icon, items: m.items.map((id) => `filter.${id}`) }))] },
   {
     id: "layers",
     label: "Layers",

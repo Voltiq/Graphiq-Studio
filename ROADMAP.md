@@ -296,9 +296,14 @@ group costs no more than hiding a layer (one frame of about 0.05 s, the histogra
       overlays, straighten by drawing a line, rotate by dragging outside, perspective crop
 - [x] Free transform, scale, rotate, skew, distort, perspective; numeric entry; `Shift` / `Alt` modifiers;
       bicubic and Lanczos resampling
-- [ ] Warp (mesh and presets), Puppet-free liquify: push, twirl, pucker, bloat, reconstruct, freeze mask
+- [x] Warp (mesh and presets), Puppet-free liquify: push, twirl, pucker, bloat, reconstruct, freeze mask
 - [x] Image size (`Ctrl+R`) and canvas size (`Ctrl+Shift+R`) with anchor; rotate 90° (`Ctrl+H`, `Ctrl+G`),
       180°, arbitrary; flip horizontal / vertical (image and layer); layer rotate / zoom (`Ctrl+Shift+Z`)
+
+**Measured for v0.7.5** (8000 × 6000, test build, real input): opening Liquify takes one frame of 0.16 s, most
+of it compiling its shaders. With an 800 px brush, frames stay at 7 ms (median and p95) while pushing (slowest
+30 ms), holding Twirl (slowest 8), dragging Bloat (8) and painting the freeze mask (9). OK puts it down in one
+frame of 59 ms.
 
 **Measured for v0.7.4** (8000 × 6000, test build, real input): turning Warp on and picking a preset each take
 one frame (24 and 17 ms at most). Dragging the surface keeps frames at 7 ms (median; p95 9, slowest 11), and a

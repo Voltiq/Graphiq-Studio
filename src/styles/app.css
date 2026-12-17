@@ -3693,3 +3693,39 @@ button {
   fill: var(--accent);
   stroke: #fff;
 }
+
+/* Liquify: the tools, and the brush's outline over the canvas. */
+.liquify-dialog .modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-150);
+}
+.liquify-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-050);
+}
+.liquify-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-100);
+}
+.liquify-hint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: 0.75rem;
+}
+.liquify-ring {
+  position: fixed;
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  border: 1px solid rgb(255 255 255 / 0.9);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+  pointer-events: none;
+  z-index: 10000;
+}
+.blanket.is-picking:has(.liquify-dialog) {
+  cursor: crosshair;
+}
