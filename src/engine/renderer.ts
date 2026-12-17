@@ -16,6 +16,7 @@ import { DAB_STRIDE } from "./dynamics";
 import { tipImage } from "./tips";
 import { clipBase, flatLayers, maskOf, maskViewId, viewOf, onFreeComposite, type Doc, type Layer, type LayerMask, type Stroke } from "./document";
 import { liveTile, previewTile, syncLiveFilters, type Mix } from "./livefilters";
+import { syncSolo } from "./stack";
 import { effectsTile, hasEffects, syncEffects, type FxSource, type FxTile } from "./effects";
 import type { BlendMode } from "./blend";
 import { bindTarget, createTexture, deleteTexture } from "./gl";
@@ -666,17 +667,18 @@ export function compositeTile(doc: Doc, idx: number): number {
   const s = doc.stroke;
   // So does the stroke's target.
   c.targetTex = s?.mode === 3 && s.target && s.tiles.has(idx) ? s.target(idx) : null;
-  // And live filters, and effects.
-  prepareLiveFilters(c, doc.layers);
-  prepareEffects(c, doc.layers);
-  if (!doc.layers.some((l) => shows(c, l))) {
+  // And live filters, and effects. The Edit stack's solo view shows one layer in place of them all.
+  const layers = doc.soloView ?? doc.layers;
+  prepareLiveFilters(c, layers);
+  prepareEffects(c, layers);
+  if (!layers.some((l) => shows(c, l))) {
     endComposer(c);
     if (doc.comp[idx]) freeCompTexture(doc.comp[idx]!);
     doc.comp[idx] = null;
     return 0;
   }
   const comp = (doc.comp[idx] ??= takeCompTexture());
-  composeInto(c, doc.layers, comp);
+  composeInto(c, layers, comp);
   gl.bindTexture(gl.TEXTURE_2D, comp);
   gl.generateMipmap(gl.TEXTURE_2D);
   return c.passes;
@@ -743,6 +745,7 @@ export function mergeTiles(doc: Doc, layers: Layer[], asBase = true): (Tile | nu
  * about `budget` layer passes are done. Returns true when tiles are left.
  */
 export function processDirty(doc: Doc, visible: number[] | null, budget = 600, ms = Infinity): boolean {
+  syncSolo(doc);
   doc.floating?.syncDirect();
   syncVectorMasks(doc);
   syncLiveFilters(doc, mixer(doc));
@@ -771,6 +774,12 @@ export function processDirty(doc: Doc, visible: number[] | null, budget = 600, m
 /** Composites everything that's out of date, however long it takes (before export or reading pixels). */
 export function flush(doc: Doc) {
   while (processDirty(doc, null, 100000));
+}
+
+/** Brings the whole image up to date before it's read: the Edit stack's solo view ends first. */
+export function flushImage(doc: Doc) {
+  if (doc.solo) doc.solo = null;
+  flush(doc);
 }
 
 export interface DrawOptions {
@@ -1214,7 +1223,7 @@ export function solidTiles(doc: Doc, rgba: [number, number, number, number]): (T
 
 /** The flattened image as straight RGBA, row by row from the top. */
 export function readComposite(doc: Doc): Uint8ClampedArray {
-  flush(doc);
+  flushImage(doc);
   const { gl } = getGpu();
   const out = new Uint8ClampedArray(doc.width * doc.height * 4);
   const buf = new Uint8Array(T * T * 4);

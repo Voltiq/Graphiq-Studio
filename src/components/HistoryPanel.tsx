@@ -7,9 +7,12 @@ import { cx, revealInList } from "../lib/utils";
 import { useApp } from "../state/app";
 import { goToHistory } from "../state/editor";
 import { PathActions, PathsList } from "./PathsPanel";
+import { StackList } from "./StackPanel";
+import { stackCommands } from "../state/stack";
 
 const TAB_KEY = "graphiq-studio.historyTab";
-type Tab = "history" | "paths";
+type Tab = "history" | "paths" | "stack";
+const TABS: Tab[] = ["history", "paths", "stack"];
 
 /**
  * History and Paths, as tabs of one panel. History: every step since the image was opened; click one
@@ -17,10 +20,15 @@ type Tab = "history" | "paths";
  */
 export function HistoryPanel({ doc }: { doc: Doc }) {
   const a = useApp();
-  const [tab, setTabState] = useState<Tab>(() => (localStorage.getItem(TAB_KEY) === "paths" ? "paths" : "history"));
+  const [tab, setTabState] = useState<Tab>(() => {
+    const saved = localStorage.getItem(TAB_KEY) as Tab | null;
+    return saved && TABS.includes(saved) ? saved : "history";
+  });
   const setTab = (next: Tab) => {
     setTabState(next);
     localStorage.setItem(TAB_KEY, next);
+    // A solo view belongs to the Edit stack: leaving it shows the whole image again.
+    if (next !== "stack") stackCommands.endSolo(doc);
   };
   useEffect(() => {
     if (a.tool === "pen") setTab("paths");
@@ -35,11 +43,12 @@ export function HistoryPanel({ doc }: { doc: Doc }) {
   const tabs: [Tab, string][] = [
     ["history", t("History")],
     ["paths", t("Paths")],
+    ["stack", t("Edit stack")],
   ];
   return (
-    <section className="panel history-panel" aria-label={tab === "history" ? t("History") : t("Paths")}>
+    <section className="panel history-panel" aria-label={tab === "history" ? t("History") : tab === "paths" ? t("Paths") : t("Edit stack")}>
       <div className="panel-head">
-        <div className="panel-tabs" role="tablist" aria-label={t("History and paths")}>
+        <div className="panel-tabs" role="tablist" aria-label={t("History, paths and the edit stack")}>
           {tabs.map(([id, label]) => (
             <button
               key={id}
@@ -53,7 +62,7 @@ export function HistoryPanel({ doc }: { doc: Doc }) {
               onKeyDown={(e) => {
                 if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
                   e.preventDefault();
-                  const next = id === "history" ? "paths" : "history";
+                  const next = TABS[(TABS.indexOf(id) + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length];
                   setTab(next);
                   document.getElementById(`tab-${next}`)?.focus();
                 }
@@ -64,9 +73,13 @@ export function HistoryPanel({ doc }: { doc: Doc }) {
             </button>
           ))}
         </div>
-        {tab === "history" ? <span className="panel-meta">{t("{0} steps", h.steps.length)}</span> : <PathActions doc={doc} />}
+        {tab === "history" ? <span className="panel-meta">{t("{0} steps", h.steps.length)}</span> : tab === "paths" ? <PathActions doc={doc} /> : null}
       </div>
-      {tab === "paths" ? (
+      {tab === "stack" ? (
+        <div className="tabpanel" id="tabpanel-stack" role="tabpanel" aria-labelledby="tab-stack">
+          <StackList doc={doc} />
+        </div>
+      ) : tab === "paths" ? (
         <div className="tabpanel" id="tabpanel-paths" role="tabpanel" aria-labelledby="tab-paths">
           <PathsList doc={doc} />
         </div>

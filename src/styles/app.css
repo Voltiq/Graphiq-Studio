@@ -3384,3 +3384,172 @@ button {
   width: 1.5rem;
   height: 1.5rem;
 }
+
+/* Edit stack: the active layer's non-destructive steps, in the order they apply. */
+.stack-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-050);
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--space-100) var(--space-100);
+}
+.stack-layer {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-100);
+  padding: var(--space-050) var(--space-050) 0;
+}
+.stack-layer-name {
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: 0.8125rem;
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stack-hint,
+.stack-empty p {
+  margin: 0;
+  padding: 0 var(--space-050);
+  color: var(--text-3);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+.stack-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-100);
+  padding: var(--space-300) var(--space-150);
+  color: var(--text-3);
+  text-align: center;
+}
+.stack-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stack-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-050);
+  min-height: 2.25rem;
+  padding: 0 var(--space-050);
+  border-radius: var(--r-md);
+  color: var(--text-2);
+  transition:
+    background var(--duration-xshort) var(--ease),
+    opacity var(--duration-short) var(--ease);
+}
+.stack-row:hover {
+  background: var(--wash);
+}
+.stack-row.is-solo {
+  background: var(--accent-soft);
+  color: var(--text-1);
+}
+.stack-row.is-after {
+  opacity: 0.45;
+}
+.stack-row .layer-eye {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.stack-num {
+  flex: none;
+  width: 1.1rem;
+  color: var(--text-3);
+  font-family: var(--font-code);
+  font-size: 0.6875rem;
+  text-align: right;
+}
+.stack-icon {
+  flex: none;
+  color: var(--text-3);
+}
+.stack-name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.2;
+}
+.stack-title,
+.stack-kind {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stack-title {
+  font-size: 0.75rem;
+}
+.stack-kind {
+  color: var(--text-3);
+  font-size: 0.6875rem;
+}
+.stack-row.is-off .stack-title,
+.stack-row.is-off .stack-icon {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.stack-move {
+  display: flex;
+  opacity: 0;
+  transition: opacity var(--duration-xshort) var(--ease);
+}
+.stack-row:hover .stack-move,
+.stack-row:focus-within .stack-move {
+  opacity: 1;
+}
+.stack-btn {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-3);
+  cursor: pointer;
+}
+.stack-btn:hover:not(:disabled) {
+  background: var(--wash-2);
+  color: var(--text-1);
+}
+.stack-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.stack-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.stack-solo.is-on {
+  background: var(--accent-fill);
+  color: #fff;
+}
+.stack-solo-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-100);
+  margin-top: var(--space-050);
+  padding: var(--space-075) var(--space-100);
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+  color: var(--text-2);
+  font-size: 0.75rem;
+}
+.stack-link {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}

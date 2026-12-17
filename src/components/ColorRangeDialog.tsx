@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { colorRange } from "../engine/colorrange";
 import { putSelection, selectionStep, type Doc } from "../engine/document";
-import { flush, readPixel } from "../engine/renderer";
+import { flushImage, readPixel } from "../engine/renderer";
 import { combine, type SelectMode, type Selection } from "../engine/selection";
 import { t } from "../lib/i18n";
 import { app, rgbToHex } from "../state/app";
@@ -40,7 +40,7 @@ export function ColorRangeDialog({ doc }: { doc: Doc }) {
     const layer = doc.active;
     let source: (idx: number) => WebGLTexture | null;
     if (sampleImage || !layer) {
-      flush(doc);
+      flushImage(doc);
       source = (idx) => doc.comp[idx];
     } else source = (idx) => layer.tiles[idx]?.tex() ?? null;
     const range = colorRange(doc, source, [color.r / 255, color.g / 255, color.b / 255], fuzziness);

@@ -806,7 +806,7 @@ function wholeKey(doc: Doc, layer: Layer, vpath: unknown): unknown[] {
  * change. `vpath` gives a layer's vector mask path (its identity changes with it).
  */
 export function syncEffects(doc: Doc, vpath: (l: Layer) => unknown) {
-  const layers = new Set(doc.allLayers);
+  const layers = new Set(doc.renderLayers);
   for (const [layer, c] of [...cache]) if (c.doc === doc && !layers.has(layer)) drop(layer);
   for (const layer of layers) {
     if (!styled(layer) || layer.children || layer.adjust) {

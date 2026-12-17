@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.6 — 2026-12-17
+
+The edit stack. This completes non-destructive editing (v0.6).
+
+### Added
+- **Edit stack**, a tab beside History and Paths: every non-destructive step that makes the active layer
+  look as it does, in the order they apply. That's its pixels (or text, shape or fill), its live filters
+  and their mask, its layer and vector masks, its effects, and the layers clipped to it.
+- Each step has an eye to switch it off (one undo step each). Live filters and clipped layers have arrows
+  to run them earlier or later. Double-click a live filter, an effect, a fill or a clipped adjustment
+  layer to change its settings.
+- **Solo**: the button at the end of a step shows the layer on its own, as it looks after that step, with
+  the steps after it left out and dimmed in the list. Click it again, click **Show all**, pick another
+  layer or leave the tab to see the whole image again. Nothing about the layer changes. Saving, exporting,
+  copy merged, and the magic wand, bucket fill and colour range when they sample the image all use the
+  whole image (and end the solo view).
+
 ## 0.6.5 — 2026-12-17
 
 Layer effects.

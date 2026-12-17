@@ -256,8 +256,12 @@ layer is copied for the preview; letting go makes the step in 0.29–0.37 s. A p
 - [x] Live filters (smart filters) with their own masks and blend modes, re-editable
 - [x] Fill layers: solid colour, gradient, pattern
 - [x] Layer effects: drop shadow, inner shadow, outer / inner glow, stroke, bevel, colour / gradient overlay
-- [ ] **Edit stack**: one panel that lists every non-destructive step on a layer in order, with on / off,
+- [x] **Edit stack**: one panel that lists every non-destructive step on a layer in order, with on / off,
       reorder, and a solo view of each step
+
+**Measured for v0.6.6** (8000 × 6000, test build, real input; a layer with a drop shadow, a bevel and a
+stroke): showing a step on its own, switching a step off while it shows, and showing the whole image again
+each keep frames at 7 ms (median; p95 8), the slowest frame 58–79 ms as the view is made again.
 
 **Measured for v0.6.5** (8000 × 6000, test build, real input; a 300 px brush stroke with a drop shadow, a
 stroke and a bevel): dragging the shadow's size keeps frames at 11 ms (median; p95 15–16), the effects

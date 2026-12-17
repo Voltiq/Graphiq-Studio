@@ -5,7 +5,7 @@
  */
 
 import { commit, mapPixels, reshape, selectionStep, tilesStep, type Doc } from "../engine/document";
-import { fillSelection, flush, transformTiles } from "../engine/renderer";
+import { fillSelection, flushImage, transformTiles } from "../engine/renderer";
 import {
   combine,
   ellipseMask,
@@ -68,7 +68,7 @@ export function selectWand(doc: Doc, x: number, y: number, mode: SelectMode, glo
   const layer = doc.active;
   let source: (idx: number) => WebGLTexture | null;
   if (app.wand.sampleImage || !layer) {
-    flush(doc);
+    flushImage(doc);
     source = (idx) => doc.comp[idx];
   } else {
     source = (idx) => layer.tiles[idx]?.tex() ?? null;

@@ -18,7 +18,7 @@ import { combine, commit, maskChange, maskLayer, putSelection, tilesStep, type D
 import { bindTarget, createProgram, createTexture, deleteTexture, type Program } from "./gl";
 import type { Step } from "./history";
 import { clipRect, FULL, intersectRect, kindOf, knowTightBounds, rectMask, Selection, tightBounds, type MaskTile, type Rect } from "./selection";
-import { flush, transformTiles, unpremultiply } from "./renderer";
+import { flushImage, transformTiles, unpremultiply } from "./renderer";
 import { Tile } from "./tile";
 import { applyAffine, IDENTITY, isExact, type Affine } from "./xform";
 
@@ -721,7 +721,7 @@ function overTile(back: WebGLTexture | null, top: WebGLTexture): WebGLTexture {
  * in the alpha: what Copy puts on the clipboard.
  */
 export function readRegion(doc: Doc, layer: Layer | null, rect: Rect, sel: Selection | null, into?: Uint8Array): Uint8Array {
-  if (!layer) flush(doc);
+  if (!layer) flushImage(doc);
   const g = getGpu();
   const { gl } = g;
   const lift = progs().lift;

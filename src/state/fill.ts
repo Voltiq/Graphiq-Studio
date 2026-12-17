@@ -8,7 +8,7 @@ import { getGpu, T, takeMaskTexture } from "../engine/context";
 import { FilterPreview, filterTiles, type FilterSession } from "../engine/filter";
 import { bindTarget } from "../engine/gl";
 import { GRADIENT_KINDS, gradientDef, resolveStops } from "../engine/gradient";
-import { bakeStroke, flush, releaseStroke } from "../engine/renderer";
+import { bakeStroke, flushImage, releaseStroke } from "../engine/renderer";
 import { FULL, magicWand } from "../engine/selection";
 import { t } from "../lib/i18n";
 import { toast } from "../lib/toast";
@@ -39,7 +39,7 @@ export function bucketFill(doc: Doc, x: number, y: number, color: Rgba, opts: { 
   settle(doc);
   let source: (idx: number) => WebGLTexture | null;
   if (opts.sampleImage) {
-    flush(doc);
+    flushImage(doc);
     source = (idx) => doc.comp[idx];
   } else {
     source = (idx) => layer.tiles[idx]?.tex() ?? null;

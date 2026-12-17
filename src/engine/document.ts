@@ -455,6 +455,16 @@ export class Doc {
     return flatLayers(this.layers);
   }
 
+  /** The Edit stack's solo view: one layer alone, as it looks after its step `step`. */
+  solo: { layerId: number; step: number } | null = null;
+  /** What the solo view draws in place of the document's layers (made by the Edit stack). */
+  soloView: Layer[] | null = null;
+
+  /** Every layer that's drawn: the document's, and the solo view's. */
+  get renderLayers(): Layer[] {
+    return this.soloView ? [...new Set([...this.allLayers, ...flatLayers(this.soloView)])] : this.allLayers;
+  }
+
   /** The group a layer is in, or null at the top of the stack. */
   parentOf(layer: Layer): Layer | null {
     return find(this.layers, (l) => !!l.children?.includes(layer)) ?? null;

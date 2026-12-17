@@ -155,7 +155,7 @@ function forget(l: Live, idx: number, full: boolean): boolean {
  * change. Results of layers no longer in the document are freed.
  */
 export function syncLiveFilters(doc: Doc, mix: Mix) {
-  const layers = new Set(doc.allLayers);
+  const layers = new Set(doc.renderLayers);
   for (const [layer, l] of [...cache]) if (l.doc === doc && !layers.has(layer)) drop(layer);
   for (const layer of layers) {
     if (!enabled(layer).length) {
