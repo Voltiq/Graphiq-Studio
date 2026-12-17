@@ -13,7 +13,7 @@ import { Menu, type MenuRequest } from "./ui/Menu";
  * and a slot with more than one opens a flyout of the rest (right click, a long press, or its corner).
  */
 const GROUPS: ToolId[][][] = [
-  [["move-pixels", "move-selection"], ["crop"]],
+  [["move-pixels", "move-selection"], ["crop", "perspective-crop"]],
   [["select-rect", "select-ellipse"], ["select-lasso"], ["magic-wand"]],
   [["brush", "pencil"], ["eraser"], ["paint-bucket", "gradient"]],
   [["clone"], ["spot-heal", "heal", "patch", "red-eye"], ["recolor"], ["dodge", "burn", "sponge"], ["smudge", "blur-brush", "sharpen-brush"]],

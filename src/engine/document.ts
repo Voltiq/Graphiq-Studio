@@ -1123,7 +1123,16 @@ export function selectionStep(doc: Doc, after: Selection | null, label: string, 
  * Resizes the canvas (keeping the grid) with every layer replaced, as one step: rotate, crop, canvas size.
  * The selection becomes `selection` (by default none: its pixels no longer line up).
  */
-export function reshape(doc: Doc, width: number, height: number, layers: Layer[], label: string, icon: string, selection: Selection | null = null, m: Affine | null = null) {
+export function reshape(
+  doc: Doc,
+  width: number,
+  height: number,
+  layers: Layer[],
+  label: string,
+  icon: string,
+  selection: Selection | null = null,
+  m: Affine | ((x: number, y: number) => [number, number]) | null = null,
+) {
   const before = { w: doc.width, h: doc.height, layers: doc.layers, active: doc.activeId, sel: doc.selection, paths: doc.paths };
   // The paths go where the pixels go.
   const after = { w: width, h: height, layers, active: doc.activeId, sel: selection, paths: m ? doc.paths.map((p) => transformPath(p, m)) : doc.paths };

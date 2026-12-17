@@ -3,7 +3,7 @@
 import {
   ArrowDown, ArrowLeftRight, ClipboardCopy, ClipboardPaste, Scissors, Move, SquareDashedMousePointer, CircleDashed, Crop, Lasso, PaintBucket, SquareDashed, SquareX, WandSparkles, ArrowUp, ArrowUpDown, Brush, Copy, Download, Eraser, Eye, FilePlus, FlipHorizontal2, FlipVertical2, FolderOpen, Folder, FolderPlus, Lock, Tag, Hand, Image,
   Info, Keyboard, Layers, LayersPlus, LogOut, Maximize, Merge, Pencil, Pipette, Plus, RedoDot, Redo2, RefreshCw, RotateCcw, RotateCw, Save, Scan, Settings,
-  SlidersHorizontal, Sun, Palette, Aperture, Droplets, Thermometer, Contrast, Layers2, SquareSplitHorizontal, CircleDot, Blend, Coffee, ChartColumn, Spline, Scale, GitMerge, Camera, SunMoon, Rainbow, Droplet, Focus, Activity, Repeat, Wind, LoaderPinwheel, Waves, Rows3, Sparkles, ChartScatter, BrushCleaning, Funnel, ScanLine, Mountain, PenLine, PaintbrushVertical, Grid3x3, Gem, Globe, Radio, AudioWaveform, Orbit, MoveDiagonal, Shapes, PenTool, Cloud, CloudSun, SunMedium, Stamp, Bandage, HeartPulse, SquareDashedBottom, ScanEye, Replace, Lollipop, Flame, Cuboid, Pointer, Triangle, Type, Trash2, Undo2, X, ZoomIn, ZoomOut, CornerLeftDown, SquareStack, SunDim, Box, Square, Scaling, Frame, RotateCwSquare, type LucideIcon,
+  SlidersHorizontal, Sun, Palette, Aperture, Droplets, Thermometer, Contrast, Layers2, SquareSplitHorizontal, CircleDot, Blend, Coffee, ChartColumn, Spline, Scale, GitMerge, Camera, SunMoon, Rainbow, Droplet, Focus, Activity, Repeat, Wind, LoaderPinwheel, Waves, Rows3, Sparkles, ChartScatter, BrushCleaning, Funnel, ScanLine, Mountain, PenLine, PaintbrushVertical, Grid3x3, Gem, Globe, Radio, AudioWaveform, Orbit, MoveDiagonal, Shapes, PenTool, Cloud, CloudSun, SunMedium, Stamp, Bandage, HeartPulse, SquareDashedBottom, ScanEye, Replace, Lollipop, Flame, Cuboid, Pointer, Triangle, Type, Trash2, Undo2, X, ZoomIn, ZoomOut, CornerLeftDown, SquareStack, SunDim, Box, Square, Scaling, Frame, RotateCwSquare, ScanBox, type LucideIcon,
 } from "lucide-react";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -11,6 +11,7 @@ const ICONS: Record<string, LucideIcon> = {
   scaling: Scaling,
   frame: Frame,
   "rotate-cw-square": RotateCwSquare,
+  "scan-box": ScanBox,
   "sun-dim": SunDim,
   box: Box,
   square: Square,

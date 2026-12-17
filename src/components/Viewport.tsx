@@ -13,7 +13,8 @@ import { IDENTITY } from "../engine/xform";
 import type { Rect } from "../engine/selection";
 import { dragTransform, floatFor, HANDLES, insideQuad, moveBox, nudge, type XformOp } from "../state/transform";
 import { commitCrop, cropCursor, cropDown, cropHit, cropMove, cropSession, cropUp, type CropDrag } from "../state/crop";
-import { CropOverlay } from "./CropOverlay";
+import { commitPerspective, perspectiveDown, perspectiveHit, perspectiveMove, perspectiveSession, perspectiveUp, type PerspectiveDrag } from "../state/perspective";
+import { CropOverlay, PerspectiveOverlay } from "./CropOverlay";
 import { pointer } from "../state/pointer";
 import { selectCommands, selectEllipse, selectLasso, selectRect, selectWand } from "../state/select";
 import type { SelectMode } from "../engine/selection";
@@ -52,7 +53,8 @@ type Drag =
   | { kind: "shape-edit"; s: ShapeSession; op: XformOp; box: Rect; start: [number, number] }
   | { kind: "line-end"; s: ShapeSession; end: 0 | 1 }
   | { kind: "pen"; p: PenDrag }
-  | { kind: "crop"; c: CropDrag };
+  | { kind: "crop"; c: CropDrag }
+  | { kind: "perspective"; p: PerspectiveDrag };
 
 const penMods = (e: { shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean }) => ({ shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey });
 
@@ -620,6 +622,18 @@ export function Viewport({ doc }: { doc: Doc }) {
       return;
     }
 
+    if (tool === "perspective-crop") {
+      if (secondary) return;
+      const s = perspectiveSession(d);
+      const slack = (7 * viewport.dpr) / d.view.zoom;
+      if (s && e.detail >= 2 && !s.fresh && perspectiveHit(s.quad, ix, iy, slack).kind === "move") return commitPerspective(d);
+      const p = perspectiveDown(d, ix, iy, slack);
+      if (!p) return;
+      capture();
+      drag.current = { kind: "perspective", p };
+      return;
+    }
+
     if (isMoveTool(tool)) {
       const pixels = tool === "move-pixels";
       const at = moveBox(d, pixels);
@@ -839,6 +853,15 @@ export function Viewport({ doc }: { doc: Doc }) {
       const [ix, iy] = toImage(d.view, ...local(e));
       host.current!.dataset.xf = s && !(app.cropStraighten || e.ctrlKey) ? cropCursor(cropHit(s.box, ix, iy, (7 * viewport.dpr) / d.view.zoom), s.box.angle) : "";
     }
+    if (!g && app.tool === "perspective-crop") {
+      const s = perspectiveSession(d);
+      const op = s ? perspectiveHit(s.quad, ...toImage(d.view, ...local(e)), (7 * viewport.dpr) / d.view.zoom).kind : "none";
+      host.current!.dataset.xf = op === "none" ? "" : "move";
+    }
+    if (g?.kind === "perspective") {
+      perspectiveMove(d, g.p, ...toImage(d.view, ...local(e)));
+      return;
+    }
     if (g?.kind === "crop") {
       cropMove(d, g.c, ...toImage(d.view, ...local(e)), { shift: e.shiftKey, alt: e.altKey });
       return;
@@ -950,6 +973,8 @@ export function Viewport({ doc }: { doc: Doc }) {
     if (!g || !d) return;
     if (g.kind === "xform") {
       changed();
+    } else if (g.kind === "perspective") {
+      perspectiveUp(d);
     } else if (g.kind === "crop") {
       cropUp(d, g.c);
     } else if (g.kind === "gradient") {
@@ -1145,6 +1170,7 @@ export function Viewport({ doc }: { doc: Doc }) {
       </svg>
       <TextEditor />
       <CropOverlay doc={doc} />
+      <PerspectiveOverlay doc={doc} />
       <svg ref={pathSvg} className="path-overlay" aria-hidden="true">
         <path className="path-under" />
         <path className="path-line" />

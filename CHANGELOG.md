@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.7.2 — 2026-12-17
+
+Perspective crop.
+
+### Added
+- **Perspective crop**, in the crop tool's slot on the rail (right-click or hold it):
+  - **Corners:** drag the four corners onto the corners of something that should come out square-on,
+    such as a painting on a wall, a page or a façade. Enter (or a double-click inside) straightens what
+    lies between them into the new image.
+  - **Editing the shape:** drag an edge's middle to move both of its corners, or drag inside to move
+    them all.
+  - **Grid:** drawn through the perspective, so you can see how the image will lie.
+  - **Size:** it comes out at the mean lengths of opposite edges. Type a size in the option bar to
+    override that, and **From the edges** goes back to it.
+  - **Bad shapes:** corners that cross or dent show a red outline, and the crop waits until they don't.
+
+### Changed
+- **Resampler:** handles any projective transform, not just affine ones. Where the transform shrinks
+  the image, the filter widens along each axis, so shrunk parts don't alias.
+
 ## 0.7.1 — 2026-12-17
 
 The crop tool.

@@ -2,6 +2,7 @@ import { useEffect, useReducer } from "react";
 import type { Doc } from "../engine/document";
 import { useApp } from "../state/app";
 import { boxPoint, CROP_HANDLES, cropSession, useCrop, type CropBox } from "../state/crop";
+import { isConvex, perspectiveSession, perspectiveSize, quadPoint, usePerspective } from "../state/perspective";
 import { onViewChange, viewport } from "../state/viewport";
 
 /** Where the guide lines cross the box (0–1), for each overlay. */
@@ -72,6 +73,58 @@ export function CropOverlay({ doc }: { doc: Doc }) {
           <line className="crop-straighten" x1={line[0]} y1={line[1]} x2={line[2]} y2={line[3]} />
         </>
       )}
+    </svg>
+  );
+}
+
+/** The perspective crop tool's four corners, the grid they make, and the size it comes out at. */
+export function PerspectiveOverlay({ doc }: { doc: Doc }) {
+  const a = useApp();
+  usePerspective();
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => onViewChange(redraw), []);
+  const s = a.tool === "perspective-crop" ? perspectiveSession(doc) : null;
+  const v = doc.view;
+  if (!s || !v) return null;
+  const k = 1 / viewport.dpr;
+  const vx = Math.round(v.x);
+  const vy = Math.round(v.y);
+  const screen = ([x, y]: [number, number]): [number, number] => [(vx + x * v.zoom) * k, (vy + y * v.zoom) * k];
+  const q = s.quad;
+  const ok = isConvex(q);
+  const corners = q.map(screen);
+  const pts = (c: [number, number][]) => c.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`);
+  const W = viewport.width * k;
+  const H = viewport.height * k;
+  const shade = `M-10,-10H${W + 10}V${H + 10}H-10Z M${pts(corners).join(" L")}Z`;
+  // The grid, drawn through the perspective so it shows how the straightened image will lie.
+  const lines: [number, number, number, number][] = [];
+  if (ok)
+    for (let i = 1; i < 6; i++) {
+      const u = i / 6;
+      lines.push([...screen(quadPoint(q, u, 0)), ...screen(quadPoint(q, u, 1))]);
+      lines.push([...screen(quadPoint(q, 0, u)), ...screen(quadPoint(q, 1, u))]);
+    }
+  const [w, h] = perspectiveSize(s);
+  const bottom = corners.reduce((p, c) => (c[1] > p[1] ? c : p));
+  const mids = corners.map((c, i) => {
+    const d = corners[(i + 1) % 4];
+    return [(c[0] + d[0]) / 2, (c[1] + d[1]) / 2] as [number, number];
+  });
+  return (
+    <svg className={`crop-overlay${ok ? "" : " is-bad"}`} aria-hidden="true">
+      <path className="crop-shade" d={shade} fillRule="evenodd" />
+      {lines.map((l, i) => (
+        <line key={i} className="crop-guide" x1={l[0]} y1={l[1]} x2={l[2]} y2={l[3]} />
+      ))}
+      <polygon className="crop-edge-under" points={pts(corners).join(" ")} />
+      <polygon className="crop-edge" points={pts(corners).join(" ")} />
+      {[...corners, ...mids].map(([x, y], i) => (
+        <rect key={i} className={i < 4 ? "crop-handle" : "crop-handle is-edge"} x={x - 4.5} y={y - 4.5} width="9" height="9" rx={i < 4 ? 1.5 : 4.5} />
+      ))}
+      <foreignObject x={bottom[0] - 90} y={bottom[1] + 38 > H ? bottom[1] - 34 : bottom[1] + 10} width="180" height="28">
+        <div className="crop-size">{ok ? `${w} × ${h} px` : "—"}</div>
+      </foreignObject>
     </svg>
   );
 }

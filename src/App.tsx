@@ -21,6 +21,7 @@ import { applyPenInput, penFocus } from "./state/pen";
 import { nextShapeKind } from "./state/shapes";
 import { penKey } from "./state/paths";
 import { cropKey } from "./state/crop";
+import { perspectiveKey } from "./state/perspective";
 import { HistogramPanel } from "./components/HistogramPanel";
 import { HistoryPanel } from "./components/HistoryPanel";
 import { LayersPanel } from "./components/LayersPanel";
@@ -105,7 +106,7 @@ function useGlobalKeys(openPalette: () => void) {
         return;
       }
       // The crop tool's own keys: Enter crops, Esc puts the box back.
-      if (cropKey(combo)) {
+      if (cropKey(combo) || perspectiveKey(combo)) {
         e.preventDefault();
         return;
       }

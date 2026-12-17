@@ -364,6 +364,7 @@ export const TOOLS: ToolDef[] = [
   { id: "move-selection", label: "Move selection", icon: "square-dashed-mouse-pointer", key: "M" },
   // No key of its own: Paint.NET's C picks the colour to edit.
   { id: "crop", label: "Crop", icon: "crop", key: "" },
+  { id: "perspective-crop", label: "Perspective crop", icon: "scan-box", key: "" },
   { id: "select-rect", label: "Rectangle select", icon: "square-dashed", key: "S" },
   { id: "select-lasso", label: "Lasso select", icon: "lasso", key: "S" },
   { id: "select-ellipse", label: "Ellipse select", icon: "circle-dashed", key: "S" },

@@ -21,7 +21,7 @@
 import { getGpu, T, takeTileTexture } from "./context";
 import { bindTarget, createProgram, deleteTexture, type GL, type Program } from "./gl";
 import { Tile } from "./tile";
-import { compose, invertAffine, type Affine } from "./xform";
+import { invertAffine, type Affine } from "./xform";
 
 export type Resample = "auto" | "nearest" | "bilinear" | "bicubic" | "lanczos";
 
@@ -141,14 +141,21 @@ void main() {
   o = sum;
 }`;
 
-/** Any affine transform: each output pixel reads where it comes from in a gathered area, with the filter at its own size. */
-const AFFINE_FS = `#version 300 es
+/**
+ * Any projective transform (affine ones included): each output pixel reads where it comes from in a
+ * gathered area. The filter stretches along the source's axes by how many source pixels one output
+ * pixel covers there (up to u_maxScale), so parts that shrink don't alias.
+ */
+const WARP_FS = `#version 300 es
 precision highp float;
 precision highp int;
 uniform sampler2D u_src;
 uniform int u_kind;
 uniform float u_radius;
-uniform mat3 u_inv;       // output pixel -> source position
+uniform vec3 u_r0;        // output pixel -> source position: rows of the 3 × 3 matrix
+uniform vec3 u_r1;
+uniform vec3 u_r2;
+uniform float u_maxScale;
 uniform vec2 u_origin;    // this tile's first output pixel
 uniform vec2 u_srcOff;    // the source position of the gathered area's first texel
 uniform ivec4 u_valid;    // the gathered texels that are in the source: x0, y0, x1, y1
@@ -162,21 +169,32 @@ vec4 at(ivec2 i) {
 void main() {
   vec2 d = floor(gl_FragCoord.xy) + u_origin + 0.5;
   if (d.x > u_size.x || d.y > u_size.y) { o = vec4(0.0); return; }
-  vec2 c = (u_inv * vec3(d, 1.0)).xy - 0.5 - u_srcOff;
+  vec3 q = vec3(d, 1.0);
+  float X = dot(u_r0, q);
+  float Y = dot(u_r1, q);
+  float W = dot(u_r2, q);
+  if (W <= 1e-8) { o = vec4(0.0); return; }
+  vec2 p = vec2(X, Y) / W;
+  // How far the source moves for a step of one output pixel, along each of its axes.
+  vec2 dpx = vec2(u_r0.x - p.x * u_r2.x, u_r0.y - p.x * u_r2.y) / W;
+  vec2 dpy = vec2(u_r1.x - p.y * u_r2.x, u_r1.y - p.y * u_r2.y) / W;
+  vec2 s = clamp(vec2(length(dpx), length(dpy)), vec2(1.0), vec2(u_maxScale));
+  vec2 c = p - 0.5 - u_srcOff;
   vec4 sum;
   if (u_kind == 0) {
     sum = at(ivec2(floor(c + 0.5)));
   } else {
-    int r = int(ceil(u_radius));
-    ivec2 b = ivec2(floor(c));
+    vec2 rr = u_radius * s;
+    ivec2 lo = ivec2(floor(c - rr)) + 1;
+    ivec2 hi = ivec2(floor(c + rr));
     float wsum = 0.0;
     sum = vec4(0.0);
-    for (int j = -r + 1; j <= r; j++) {
-      float wy = K(u_kind, float(b.y + j) - c.y);
+    for (int j = lo.y; j <= hi.y; j++) {
+      float wy = K(u_kind, (float(j) - c.y) / s.y);
       if (wy == 0.0) continue;
-      for (int i = -r + 1; i <= r; i++) {
-        float w = wy * K(u_kind, float(b.x + i) - c.x);
-        sum += w * at(b + ivec2(i, j));
+      for (int i = lo.x; i <= hi.x; i++) {
+        float w = wy * K(u_kind, (float(i) - c.x) / s.x);
+        sum += w * at(ivec2(i, j));
         wsum += w;
       }
     }
@@ -187,13 +205,13 @@ void main() {
   o = sum;
 }`;
 
-let progs: { gather: Program; pass: Program; affine: Program } | null = null;
+let progs: { gather: Program; pass: Program; warp: Program } | null = null;
 let floatOk: boolean | null = null;
 
 function programs() {
   const { gl } = getGpu();
   if (floatOk === null) floatOk = !!gl.getExtension("EXT_color_buffer_float");
-  progs ??= { gather: createProgram(gl, VS, GATHER_FS), pass: createProgram(gl, VS, PASS_FS), affine: createProgram(gl, VS, AFFINE_FS) };
+  progs ??= { gather: createProgram(gl, VS, GATHER_FS), pass: createProgram(gl, VS, PASS_FS), warp: createProgram(gl, VS, WARP_FS) };
   return progs;
 }
 
@@ -384,37 +402,103 @@ export function affineTiles(tiles: (Tile | null)[], srcW: number, srcH: number, 
 
 /** The same from any grid of tiles (such as floating pixels, which carry an apron). */
 export function affineGrid(source: Grid, srcW: number, srcH: number, m: Affine, dstW: number, dstH: number, method: Resample): (Tile | null)[] {
+  const i = invertAffine(m);
+  return warpGrid(source, srcW, srcH, [i[0], i[2], i[4], i[1], i[3], i[5], 0, 0, 1], dstW, dstH, method);
+}
+
+/** A 3 × 3 matrix, by rows: (x, y, 1) -> (X, Y, W), the point being (X / W, Y / W). */
+export type Mat3 = [number, number, number, number, number, number, number, number, number];
+
+export function project(m: Mat3, x: number, y: number): [number, number] {
+  const w = m[6] * x + m[7] * y + m[8];
+  return [(m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w];
+}
+
+export function mulMat3(a: Mat3, b: Mat3): Mat3 {
+  const o = new Array(9).fill(0) as Mat3;
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) o[r * 3 + c] = a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c];
+  return o;
+}
+
+export function invertMat3(m: Mat3): Mat3 {
+  const [a, b, c, d, e, f, g, h, i] = m;
+  const A = e * i - f * h;
+  const B = -(d * i - f * g);
+  const C = d * h - e * g;
+  const det = a * A + b * B + c * C || 1e-12;
+  return [A / det, -(b * i - c * h) / det, (b * f - c * e) / det, B / det, (a * i - c * g) / det, -(a * f - c * d) / det, C / det, -(a * h - b * g) / det, (a * e - b * d) / det];
+}
+
+/** The transform taking the unit square's corners (0,0), (1,0), (1,1), (0,1) to `quad`'s, in that order. */
+export function squareToQuad(quad: [number, number][]): Mat3 {
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = quad;
+  const dx1 = x1 - x2;
+  const dx2 = x3 - x2;
+  const dy1 = y1 - y2;
+  const dy2 = y3 - y2;
+  const sx = x0 - x1 + x2 - x3;
+  const sy = y0 - y1 + y2 - y3;
+  let g = 0;
+  let h = 0;
+  if (Math.abs(sx) > 1e-9 || Math.abs(sy) > 1e-9) {
+    const den = dx1 * dy2 - dx2 * dy1 || 1e-12;
+    g = (sx * dy2 - dx2 * sy) / den;
+    h = (dx1 * sy - sx * dy1) / den;
+  }
+  return [x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h, 1];
+}
+
+/** How many source pixels one output pixel covers along the source's x and y, at output point (x, y). */
+function footprint(inv: Mat3, x: number, y: number): [number, number] {
+  const W = inv[6] * x + inv[7] * y + inv[8];
+  const [px, py] = project(inv, x, y);
+  return [Math.hypot(inv[0] - px * inv[6], inv[1] - px * inv[7]) / Math.abs(W), Math.hypot(inv[3] - py * inv[6], inv[4] - py * inv[7]) / Math.abs(W)];
+}
+
+/**
+ * The tiles of an image `srcW` × `srcH` drawn into an image `dstW` × `dstH` (a grid of its own) where
+ * output pixel (x, y) comes from source point `inv`(x, y): any projective transform. Nothing past the
+ * source's edges.
+ */
+export function warpTiles(tiles: (Tile | null)[], srcW: number, srcH: number, inv: Mat3, dstW: number, dstH: number, method: Resample): (Tile | null)[] {
+  return warpGrid(gridOf(tiles, srcW, srcH), srcW, srcH, inv, dstW, dstH, method);
+}
+
+function warpGrid(source: Grid, srcW: number, srcH: number, inv0: Mat3, dstW: number, dstH: number, method: Resample): (Tile | null)[] {
   const cols = Math.ceil(dstW / T);
   const rows = Math.ceil(dstH / T);
   programs();
   const { gl } = getGpu();
-  // How much the transform shrinks along the source's own axes: shrink that much first.
-  const sx = Math.hypot(m[0], m[1]);
-  const sy = Math.hypot(m[2], m[3]);
-  const kind = resolve(method, Math.min(sx, sy));
+  // How much it shrinks along the source's own axes, where it shrinks least: shrink that much first.
+  const corners: [number, number][] = [[0.5, 0.5], [dstW - 0.5, 0.5], [0.5, dstH - 0.5], [dstW - 0.5, dstH - 0.5], [dstW / 2, dstH / 2]];
+  const feet = corners.map(([x, y]) => footprint(inv0, x, y));
+  const leastX = Math.min(...feet.map((f) => f[0]));
+  const leastY = Math.min(...feet.map((f) => f[1]));
+  const kind = resolve(method, 1 / Math.max(leastX, leastY));
   let grid = source;
   let w = srcW;
   let h = srcH;
   let pre: (Tile | null)[] | null = null;
-  if ((sx < 0.95 || sy < 0.95) && kind !== "nearest") {
-    w = Math.max(1, Math.round(srcW * Math.min(1, sx)));
-    h = Math.max(1, Math.round(srcH * Math.min(1, sy)));
+  if ((leastX > 1.05 || leastY > 1.05) && kind !== "nearest") {
+    w = Math.max(1, Math.round(srcW / Math.max(1, leastX)));
+    h = Math.max(1, Math.round(srcH / Math.max(1, leastY)));
     pre = resizeGrid(source, srcW, srcH, w, h, kind === "bilinear" ? "bilinear" : "lanczos", false);
     grid = gridOf(pre, w, h);
   }
-  // The transform from the (shrunk) source.
-  const mm = compose(m, [srcW / w, 0, 0, srcH / h, 0, 0]);
-  const inv = invertAffine(mm);
-  const r = Math.ceil(RADIUS[kind]) + 1;
-  const p = programs().affine;
+  // From output pixels to the (shrunk) source.
+  const inv = mulMat3([w / srcW, 0, 0, 0, h / srcH, 0, 0, 0, 1], inv0);
+  // What's left to shrink, where it shrinks most: the filter widens that far (at most four times).
+  const most = Math.min(4, Math.max(1, ...corners.map(([x, y]) => Math.max(...footprint(inv, x, y)))));
+  const r = Math.ceil(RADIUS[kind] * most) + 1;
+  const p = programs().warp;
   const out: (Tile | null)[] = new Array(cols * rows).fill(null);
-  const corner = (x: number, y: number) => [inv[0] * x + inv[2] * y + inv[4], inv[1] * x + inv[3] * y + inv[5]];
   for (let row = 0; row < rows; row++)
     for (let col = 0; col < cols; col++) {
       // The source area this tile reads, in pieces small enough to gather.
       let tex: WebGLTexture | null = null;
       const parts = (x0: number, y0: number, size: number) => {
-        const pts = [corner(x0, y0), corner(x0 + size, y0), corner(x0, y0 + size), corner(x0 + size, y0 + size)];
+        const pts = [project(inv, x0, y0), project(inv, x0 + size, y0), project(inv, x0, y0 + size), project(inv, x0 + size, y0 + size)];
+        if (pts.some((q) => !Number.isFinite(q[0]) || !Number.isFinite(q[1]))) return;
         const gx0 = Math.floor(Math.min(...pts.map((q) => q[0]))) - r;
         const gy0 = Math.floor(Math.min(...pts.map((q) => q[1]))) - r;
         const gx1 = Math.ceil(Math.max(...pts.map((q) => q[0]))) + r;
@@ -448,7 +532,10 @@ export function affineGrid(source: Grid, srcW: number, srcH: number, m: Affine, 
         gl.uniform1i(p.u.u_src, 0);
         gl.uniform1i(p.u.u_kind, KIND[kind]);
         gl.uniform1f(p.u.u_radius, RADIUS[kind]);
-        gl.uniformMatrix3fv(p.u.u_inv, false, [inv[0], inv[1], 0, inv[2], inv[3], 0, inv[4], inv[5], 1]);
+        gl.uniform3f(p.u.u_r0, inv[0], inv[1], inv[2]);
+        gl.uniform3f(p.u.u_r1, inv[3], inv[4], inv[5]);
+        gl.uniform3f(p.u.u_r2, inv[6], inv[7], inv[8]);
+        gl.uniform1f(p.u.u_maxScale, most);
         gl.uniform2f(p.u.u_origin, col * T, row * T);
         gl.uniform2f(p.u.u_srcOff, ax0, ay0);
         gl.uniform4i(p.u.u_valid, 0, 0, ax1 - ax0 - 1, ay1 - ay0 - 1);

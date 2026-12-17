@@ -1,6 +1,7 @@
 import { Check, RectangleHorizontal, RectangleVertical, RotateCcw, Ruler } from "lucide-react";
 import { t } from "../lib/i18n";
 import { activeDoc, app, bump, useApp, type CropSettings } from "../state/app";
+import { commitPerspective, isConvex, perspectiveSession, perspectiveSize, resetPerspective, setPerspectiveSize, usePerspective } from "../state/perspective";
 import { applyRatio, commitCrop, cropSession, fitInside, insideImage, resetCrop, setCropBox, useCrop } from "../state/crop";
 import { Button, IconButton } from "./ui/Button";
 import { NumberField } from "./ui/Controls";
@@ -77,6 +78,34 @@ export function CropOptions() {
         {t("Crop")}
       </Button>
       <Button spacing="compact" iconBefore={RotateCcw} shortcut="Esc" disabled={s.fresh} onClick={resetCrop}>
+        {t("Reset")}
+      </Button>
+    </>
+  );
+}
+
+/** The perspective crop tool's options: the size it comes out at (worked out, or typed), and Crop. */
+export function PerspectiveOptions() {
+  usePerspective();
+  const doc = activeDoc();
+  const s = perspectiveSession(doc);
+  if (!doc || !s) return null;
+  const [w, h] = perspectiveSize(s);
+  const typed = s.w !== null || s.h !== null;
+  return (
+    <>
+      <span className="opt-hint">{t("Drag the corners onto something that should come out square-on")}</span>
+      <span className="vsep" aria-hidden="true" />
+      <NumberField label={t("Width")} prefix="W" suffix="px" width="6.5rem" min={1} max={32000} value={w} onChange={(v) => setPerspectiveSize(v, s.h ?? h)} />
+      <NumberField label={t("Height")} prefix="H" suffix="px" width="6.5rem" min={1} max={32000} value={h} onChange={(v) => setPerspectiveSize(s.w ?? w, v)} />
+      <Button spacing="compact" disabled={!typed} onClick={() => setPerspectiveSize(null, null)}>
+        {t("From the edges")}
+      </Button>
+      <span className="vsep" aria-hidden="true" />
+      <Button spacing="compact" appearance="primary" iconBefore={Check} shortcut="Enter" disabled={!isConvex(s.quad)} onClick={() => commitPerspective(doc)}>
+        {t("Crop")}
+      </Button>
+      <Button spacing="compact" iconBefore={RotateCcw} shortcut="Esc" disabled={s.fresh} onClick={resetPerspective}>
         {t("Reset")}
       </Button>
     </>

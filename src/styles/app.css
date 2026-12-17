@@ -3655,3 +3655,12 @@ button {
 .opt-sep-text {
   color: var(--text-3);
 }
+.viewport.tool-perspective-crop {
+  cursor: crosshair;
+}
+.crop-handle.is-edge {
+  fill: rgb(255 255 255 / 0.85);
+}
+.crop-overlay.is-bad .crop-edge {
+  stroke: var(--danger, #e5484d);
+}

@@ -141,8 +141,8 @@ export function isEmptyPath(p: VectorPath): boolean {
   return !p.subs.some((s) => s.nodes.length > 1);
 }
 
-export function transformPath(p: VectorPath, m: Affine): VectorPath {
-  const t = (x: number, y: number) => applyAffine(m, x, y);
+export function transformPath(p: VectorPath, m: Affine | ((x: number, y: number) => [number, number])): VectorPath {
+  const t = typeof m === "function" ? m : (x: number, y: number) => applyAffine(m, x, y);
   return {
     ...p,
     subs: p.subs.map((s) => ({
