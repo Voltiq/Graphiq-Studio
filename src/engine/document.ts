@@ -32,6 +32,44 @@ export interface Layer {
   text?: TextSpec;
   /** A shape layer: its shape, drawn into its tiles. Other pixel changes drop it. */
   shape?: ShapeSpec;
+  /** A group: its layers, bottom first. A group has no pixels of its own (its tiles stay empty). */
+  children?: Layer[];
+  /** A group whose layers blend straight into what's below it, as if it weren't there (Photoshop's Pass through). */
+  passThrough?: boolean;
+  /** A group folded shut in the Layers panel. */
+  collapsed?: boolean;
+  lock?: LayerLock;
+  /** A colour to find it by in the Layers panel. */
+  label?: LabelColor;
+}
+
+export interface LayerLock {
+  /** Its pixels can't be painted, filled, adjusted or erased. */
+  pixels?: boolean;
+  /** It can't be moved or flipped. */
+  position?: boolean;
+  /** Nothing about it changes: pixels, position, opacity, blend mode, deleting. */
+  all?: boolean;
+}
+
+export const LABEL_COLORS = ["red", "orange", "yellow", "green", "blue", "violet", "grey"] as const;
+export type LabelColor = (typeof LABEL_COLORS)[number];
+
+/** Where a layer goes: which list (the document's or a group's) and at what index. */
+export interface Place {
+  list: Layer[];
+  index: number;
+}
+
+export const isGroup = (l: Layer | undefined | null): boolean => !!l?.children;
+
+/** Every layer in `list` and its groups, in drawing order: a group's layers, then the group. */
+export function flatLayers(list: Layer[], out: Layer[] = []): Layer[] {
+  for (const l of list) {
+    if (l.children) flatLayers(l.children, out);
+    out.push(l);
+  }
+  return out;
 }
 
 export interface View {
@@ -109,6 +147,8 @@ export class Doc {
   rows: number;
   layers: Layer[] = [];
   activeId = 0;
+  /** Other layers picked along with the active one in the Layers panel (Ctrl+click, Shift+click). */
+  picked = new Set<number>();
   history = new History();
   /** History position at the last save, or -1 when it has never been saved as it is. */
   savedAt = 0;
@@ -168,11 +208,71 @@ export class Doc {
   }
 
   get active(): Layer | undefined {
-    return this.layers.find((l) => l.id === this.activeId) ?? this.layers[this.layers.length - 1];
+    return this.layer(this.activeId) ?? this.layers[this.layers.length - 1];
   }
 
   layer(id: number): Layer | undefined {
-    return this.layers.find((l) => l.id === id);
+    return find(this.layers, (l) => l.id === id);
+  }
+
+  /** Every layer, groups and those in them included, in drawing order. */
+  get allLayers(): Layer[] {
+    return flatLayers(this.layers);
+  }
+
+  /** The group a layer is in, or null at the top of the stack. */
+  parentOf(layer: Layer): Layer | null {
+    return find(this.layers, (l) => !!l.children?.includes(layer)) ?? null;
+  }
+
+  /** The list a layer is in: the document's, or its group's. */
+  siblingsOf(layer: Layer): Layer[] {
+    return this.parentOf(layer)?.children ?? this.layers;
+  }
+
+  /** Whether a layer and every group it's in are shown. */
+  shows(layer: Layer): boolean {
+    for (let l: Layer | null = layer; l; l = this.parentOf(l)) if (!l.visible) return false;
+    return true;
+  }
+
+  /** Whether a lock on the layer or a group it's in stops this kind of change. */
+  locked(layer: Layer, what: "pixels" | "position" | "all"): boolean {
+    for (let l: Layer | null = layer; l; l = this.parentOf(l)) {
+      const k = l.lock;
+      if (k && (k.all || (what !== "all" && k[what]))) return true;
+    }
+    return false;
+  }
+
+  /** The layers the Layers panel shows, top first, with how deep in groups each is (a folded group's are left out). */
+  panelRows(): { layer: Layer; depth: number }[] {
+    const out: { layer: Layer; depth: number }[] = [];
+    const walk = (list: Layer[], depth: number) => {
+      for (let i = list.length - 1; i >= 0; i--) {
+        out.push({ layer: list[i], depth });
+        if (list[i].children && !list[i].collapsed) walk(list[i].children!, depth + 1);
+      }
+    };
+    walk(this.layers, 0);
+    return out;
+  }
+
+  /** The active layer and the others picked with it that are in the same list, bottom first. */
+  pickedLayers(): Layer[] {
+    const a = this.active;
+    if (!a) return [];
+    const list = this.siblingsOf(a);
+    return list.filter((l) => l === a || this.picked.has(l.id));
+  }
+
+  /** Where a new layer goes: above the selected one, or at the top of the selected group. */
+  placeNew(): Place {
+    const a = this.active;
+    if (!a) return { list: this.layers, index: this.layers.length };
+    if (a.children) return { list: a.children, index: a.children.length };
+    const list = this.siblingsOf(a);
+    return { list, index: list.indexOf(a) + 1 };
   }
 
   get modified(): boolean {
@@ -183,9 +283,10 @@ export class Doc {
     for (let i = 0; i < this.tileCount; i++) this.dirty.add(i);
   }
 
-  /** Marks the tiles where a layer has pixels (all a change to its opacity or mode can affect). */
+  /** Marks the tiles where a layer (or a group's layers) has pixels: all a change to its opacity or mode can affect. */
   markLayerDirty(layer: Layer) {
     layer.tiles.forEach((t, i) => t && this.dirty.add(i));
+    layer.children?.forEach((c) => this.markLayerDirty(c));
   }
 
   touch() {
@@ -194,7 +295,7 @@ export class Doc {
 
   /** Every tile any layer holds. */
   tilesInUse(into = new Set<Tile>()): Set<Tile> {
-    for (const l of this.layers) for (const t of l.tiles) if (t) into.add(t);
+    for (const l of this.allLayers) for (const t of l.tiles) if (t) into.add(t);
     return into;
   }
 
@@ -212,24 +313,49 @@ export class Doc {
   }
 }
 
+/** The first layer in `list` or its groups that `test` accepts. */
+function find(list: Layer[], test: (l: Layer) => boolean): Layer | undefined {
+  for (const l of list) {
+    if (test(l)) return l;
+    const inner = l.children && find(l.children, test);
+    if (inner) return inner;
+  }
+  return undefined;
+}
+
 export function newLayer(doc: Doc, name: string): Layer {
   return { id: nextLayerId++, name, visible: true, opacity: 1, blend: "normal", tiles: new Array(doc.tileCount).fill(null), rev: 0 };
+}
+
+export function newGroup(doc: Doc, name: string, children: Layer[] = []): Layer {
+  return { ...newLayer(doc, name), children, passThrough: true };
 }
 
 function releaseLayer(layer: Layer) {
   for (const t of layer.tiles) t?.release();
   layer.tiles = layer.tiles.map(() => null);
+  layer.children?.forEach(releaseLayer);
 }
 
-/** A copy that shares the same (unchanging) tiles. */
+/** A copy that shares the same (unchanging) tiles; a group's layers are copied too. */
 export function cloneLayer(layer: Layer, name: string): Layer {
-  return { ...layer, id: nextLayerId++, name, tiles: layer.tiles.map((t) => t?.retain() ?? null), rev: 0 };
+  const copy: Layer = { ...layer, id: nextLayerId++, name, tiles: layer.tiles.map((t) => t?.retain() ?? null), rev: 0 };
+  if (layer.children) copy.children = layer.children.map((c) => cloneLayer(c, c.name));
+  if (layer.lock) copy.lock = { ...layer.lock };
+  return copy;
+}
+
+/** The layer with its pixels (and a group's layers' pixels) replaced by `fn`'s, as new layer objects. */
+export function mapPixels(layer: Layer, fn: (l: Layer) => (Tile | null)[]): Layer {
+  if (layer.children) return { ...layer, children: layer.children.map((c) => mapPixels(c, fn)), rev: layer.rev + 1 };
+  return { ...layer, text: undefined, shape: undefined, tiles: fn(layer), rev: layer.rev + 1 };
 }
 
 /** The next free "Layer N" name. */
 export function nextLayerName(doc: Doc, base = "Layer"): string {
-  let n = doc.layers.length + 1;
-  const names = new Set(doc.layers.map((l) => l.name));
+  const all = doc.allLayers;
+  let n = all.filter((l) => !l.children).length + 1;
+  const names = new Set(all.map((l) => l.name));
   while (names.has(`${base} ${n}`)) n++;
   return `${base} ${n}`;
 }
@@ -293,15 +419,16 @@ export function commit(doc: Doc, step: Step) {
   doc.touch();
 }
 
-export function addLayer(doc: Doc, layer: Layer, index = doc.layers.indexOf(doc.active!) + 1, label = "New layer") {
-  commit(doc, addLayerStep(doc, layer, index, label));
+export function addLayer(doc: Doc, layer: Layer, at: Place = doc.placeNew(), label = "New layer") {
+  commit(doc, addLayerStep(doc, layer, at, label));
 }
 
 /** Adds a layer now and returns the step that does it, for a caller that puts it in the history with others. */
-export function addLayerStep(doc: Doc, layer: Layer, index = doc.layers.indexOf(doc.active!) + 1, label = "New layer"): Step {
+export function addLayerStep(doc: Doc, layer: Layer, at: Place = doc.placeNew(), label = "New layer"): Step {
   const prevActive = doc.activeId;
+  const { list, index } = at;
   const apply = () => {
-    doc.layers.splice(index, 0, layer);
+    list.splice(index, 0, layer);
     doc.activeId = layer.id;
     doc.markLayerDirty(layer);
   };
@@ -311,7 +438,7 @@ export function addLayerStep(doc: Doc, layer: Layer, index = doc.layers.indexOf(
     icon: "layers-plus",
     undo: () => {
       doc.markLayerDirty(layer);
-      doc.layers.splice(doc.layers.indexOf(layer), 1);
+      list.splice(list.indexOf(layer), 1);
       doc.activeId = prevActive;
     },
     redo: apply,
@@ -319,20 +446,24 @@ export function addLayerStep(doc: Doc, layer: Layer, index = doc.layers.indexOf(
   };
 }
 
-function removeStep(doc: Doc, layer: Layer, label: string): Step {
-  const index = doc.layers.indexOf(layer);
+/** Deletes a layer now and returns the step that does it. */
+export function removeStep(doc: Doc, layer: Layer, label: string): Step {
+  const list = doc.siblingsOf(layer);
+  const parent = doc.parentOf(layer);
+  const index = list.indexOf(layer);
+  const wasActive = doc.activeId;
   const apply = () => {
     doc.markLayerDirty(layer);
-    doc.layers.splice(doc.layers.indexOf(layer), 1);
-    if (doc.activeId === layer.id) doc.activeId = doc.layers[Math.max(0, index - 1)]?.id ?? 0;
+    list.splice(list.indexOf(layer), 1);
+    if (!doc.layer(doc.activeId)) doc.activeId = list[Math.max(0, index - 1)]?.id ?? parent?.id ?? doc.layers[doc.layers.length - 1]?.id ?? 0;
   };
   apply();
   return {
     label,
     icon: "trash-2",
     undo: () => {
-      doc.layers.splice(index, 0, layer);
-      doc.activeId = layer.id;
+      list.splice(index, 0, layer);
+      doc.activeId = wasActive;
       doc.markLayerDirty(layer);
     },
     redo: apply,
@@ -340,30 +471,141 @@ function removeStep(doc: Doc, layer: Layer, label: string): Step {
   };
 }
 
-export function deleteLayer(doc: Doc, layer: Layer) {
-  if (doc.layers.length <= 1) return false;
-  commit(doc, removeStep(doc, layer, "Delete layer"));
+/** Deletes a layer (a group with everything in it). The image keeps at least one layer. */
+export function deleteLayer(doc: Doc, layer: Layer, label = "Delete layer") {
+  if (doc.layers.length <= 1 && doc.layers[0] === layer) return false;
+  commit(doc, removeStep(doc, layer, label));
   return true;
 }
 
 export function duplicateLayer(doc: Doc, layer: Layer) {
-  addLayer(doc, cloneLayer(layer, `${layer.name} copy`), doc.layers.indexOf(layer) + 1, "Duplicate layer");
+  const list = doc.siblingsOf(layer);
+  addLayer(doc, cloneLayer(layer, `${layer.name} copy`), { list, index: list.indexOf(layer) + 1 }, "Duplicate layer");
 }
 
-export function moveLayer(doc: Doc, layer: Layer, to: number) {
-  const from = doc.layers.indexOf(layer);
-  to = Math.max(0, Math.min(doc.layers.length - 1, to));
-  if (from === to || from < 0) return;
-  const place = (a: number, b: number) => {
-    doc.layers.splice(a, 1);
-    doc.layers.splice(b, 0, layer);
+/** Whether `inner` is `outer` or inside it. */
+export function contains(outer: Layer, inner: Layer): boolean {
+  return outer === inner || !!outer.children?.some((c) => contains(c, inner));
+}
+
+/** Moves a layer to another place in the stack (into or out of groups too), as one step. */
+export function moveLayerTo(doc: Doc, layer: Layer, to: Place, label = "Move layer") {
+  if (find([layer], (l) => l.children === to.list)) return; // not into itself
+  const from: Place = { list: doc.siblingsOf(layer), index: doc.siblingsOf(layer).indexOf(layer) };
+  if (from.index < 0) return;
+  // The index counts with the layer still in place.
+  let index = Math.max(0, Math.min(to.list.length, to.index));
+  if (to.list === from.list && index > from.index) index--;
+  if (to.list === from.list && index === from.index) return;
+  const place = (a: Place, b: Place) => {
+    a.list.splice(a.list.indexOf(layer), 1);
+    b.list.splice(b.index, 0, layer);
     doc.markAllDirty();
   };
-  place(from, to);
-  commit(doc, { label: "Move layer", icon: "arrow-up-down", undo: () => place(to, from), redo: () => place(from, to), dispose: () => {} });
+  const dest = { list: to.list, index };
+  place(from, dest);
+  commit(doc, { label, icon: "arrow-up-down", undo: () => place(dest, from), redo: () => place(from, dest), dispose: () => {} });
 }
 
-export type LayerProps = Partial<Pick<Layer, "name" | "visible" | "opacity" | "blend">>;
+/** Puts layers (all in one list) into a new group where the topmost of them was, as one step. */
+export function groupLayers(doc: Doc, layers: Layer[], group: Layer, label = "Group layers") {
+  const list = doc.siblingsOf(layers[0]);
+  const at = layers.map((l) => list.indexOf(l)).sort((a, b) => a - b);
+  const ordered = at.map((i) => list[i]);
+  const index = at[at.length - 1] - (at.length - 1);
+  const beforeActive = doc.activeId;
+  group.children = ordered;
+  const apply = () => {
+    for (let k = at.length - 1; k >= 0; k--) list.splice(at[k], 1);
+    list.splice(index, 0, group);
+    doc.activeId = group.id;
+    doc.picked.clear();
+    doc.markLayerDirty(group);
+  };
+  apply();
+  commit(doc, {
+    label,
+    icon: "folder",
+    undo: () => {
+      doc.markLayerDirty(group);
+      list.splice(list.indexOf(group), 1);
+      at.forEach((i, k) => list.splice(i, 0, ordered[k]));
+      doc.activeId = beforeActive;
+    },
+    redo: apply,
+    dispose: () => {},
+  });
+}
+
+/** Takes a group's layers out where the group was, and the group away, as one step. */
+export function ungroupLayers(doc: Doc, group: Layer) {
+  const list = doc.siblingsOf(group);
+  const index = list.indexOf(group);
+  const kids = [...group.children!];
+  const beforeActive = doc.activeId;
+  const apply = () => {
+    doc.markLayerDirty(group);
+    list.splice(index, 1, ...kids);
+    // Emptied in place: earlier steps hold this very array.
+    group.children!.splice(0);
+    doc.activeId = kids[kids.length - 1]?.id ?? list[Math.max(0, index - 1)]?.id ?? 0;
+  };
+  apply();
+  commit(doc, {
+    label: "Ungroup layers",
+    icon: "folder-open",
+    undo: () => {
+      list.splice(index, kids.length, group);
+      group.children!.push(...kids);
+      doc.activeId = beforeActive;
+      doc.markLayerDirty(group);
+    },
+    redo: apply,
+    dispose: () => {},
+  });
+}
+
+/** Moves a layer to index `to` among its siblings. */
+export function moveLayer(doc: Doc, layer: Layer, to: number) {
+  const list = doc.siblingsOf(layer);
+  const from = list.indexOf(layer);
+  to = Math.max(0, Math.min(list.length - 1, to));
+  if (from === to || from < 0) return;
+  moveLayerTo(doc, layer, { list, index: to > from ? to + 1 : to });
+}
+
+/**
+ * Replaces `count` layers at `index` in `list` with `layers`, as one step (merging, grouping,
+ * transforming a layer). The ones taken out are freed when the step is gone for good, unless
+ * they're among the new ones (grouping moves layers into the group).
+ */
+export function spliceLayers(doc: Doc, list: Layer[], index: number, count: number, layers: Layer[], activeId: number, label: string, icon: string) {
+  const removed = list.slice(index, index + count);
+  const beforeActive = doc.activeId;
+  const put = (out: Layer[], into: Layer[], a: number) => {
+    out.forEach((l) => doc.markLayerDirty(l));
+    list.splice(index, out.length, ...into);
+    into.forEach((l) => doc.markLayerDirty(l));
+    doc.activeId = a;
+  };
+  put(removed, layers, activeId);
+  // A layer in both (grouping moves layers into a new group) is never freed.
+  const free = (l: Layer, keep: Layer[]) => {
+    if (keep.some((o) => contains(o, l))) return;
+    for (const t of l.tiles) t?.release();
+    l.tiles = l.tiles.map(() => null);
+    l.children?.forEach((c) => free(c, keep));
+  };
+  commit(doc, {
+    label,
+    icon,
+    undo: () => put(layers, removed, beforeActive),
+    redo: () => put(removed, layers, activeId),
+    dispose: (applied) => (applied ? removed.forEach((l) => free(l, layers)) : layers.forEach((l) => free(l, removed))),
+  });
+}
+
+export type LayerProps = Partial<Pick<Layer, "name" | "visible" | "opacity" | "blend" | "passThrough" | "lock" | "label">>;
 
 /**
  * Changes a layer's properties. With `merge`, the change joins the previous

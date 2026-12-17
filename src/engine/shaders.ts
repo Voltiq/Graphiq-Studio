@@ -161,6 +161,7 @@ uniform sampler2D u_strokeTarget;
 uniform bool u_strokeWet;
 uniform float u_opacity;
 uniform int u_mode;
+uniform bool u_lerp;
 uniform vec2 u_origin;
 uniform sampler2D u_float;
 uniform bool u_hasFloat;
@@ -179,7 +180,9 @@ void main() {
     src = f + src * (1.0 - f.a);
   }
   if (u_strokeMode > 0) src = applyStroke(src, texelFetch(u_stroke, p, 0), selAt(p), u_strokeMode, u_strokeColor, u_strokeOpacity, u_strokeWet, u_strokeMode == 3 ? texelFetch(u_strokeTarget, p, 0) : src);
-  o = composite(back, src * u_opacity, u_mode, u_origin + v_px);
+  // A pass-through group's opacity: its layers already blended into the backdrop.
+  if (u_lerp) o = mix(back, src, u_opacity);
+  else o = composite(back, src * u_opacity, u_mode, u_origin + v_px);
 }`;
 
 /** Bakes a finished stroke into a layer tile. */

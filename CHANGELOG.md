@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.6.0 — 2026-12-17
+
+Layer groups, locks and colour labels: the first part of non-destructive editing.
+
+### Added
+- **Layer groups**: Group layers (the folder button in the Layers panel, the Layers menu or a row's
+  right-click menu) puts the selected layers in a group; groups can hold groups. A group opens and closes
+  with its arrow, drags like a layer, and a layer dropped onto a group goes in at its top. Ungroup puts
+  its layers back where it was; New group makes an empty one.
+- **Pass through** (a new group's mode): its layers blend into what's below as if they weren't grouped,
+  and the group's opacity fades them all together. Pick any other mode and the group is drawn on its own
+  first, then blended in like one layer.
+- **Merge group** (`Ctrl+M` on a group) turns it into one layer; hiding, duplicating or deleting a group
+  does so with everything in it, and Flatten, Copy and the retouch tools' "all layers" see groups as they
+  look.
+- **Picking several layers**: Ctrl+click adds or removes a layer, Shift+click picks a run of them. Group
+  layers and Delete layer work on all of them.
+- **Locks** (under the blend mode, in the right-click menu and in Layer properties): lock pixels (no
+  painting, filling, adjusting or erasing), lock position (no moving or flipping) or lock all (nothing
+  changes, opacity and blend mode included). A lock on a group holds every layer in it, and a locked
+  layer shows a padlock.
+- **Colour labels** (right-click menu or Layer properties): red, orange, yellow, green, blue, violet or
+  grey, shown as a stripe and a tint by the eye.
+
+### Fixed
+- Typing a value in a number field, pressing Enter and then clicking elsewhere applied the value a second
+  time, to whatever was selected by then (in the Layers panel: the next layer's opacity).
+
 ## 0.5.7 — 2026-12-16
 
 The pen tool and paths. This completes v0.5.

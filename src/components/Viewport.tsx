@@ -7,7 +7,7 @@ import { toImage, zoomAbout } from "../engine/view";
 import { t } from "../lib/i18n";
 import { toast } from "../lib/toast";
 import { activeDoc, app, bump, isMoveTool, paintSettings, rememberColor, retouchSettings, type Rgba } from "../state/app";
-import { afterEdit, changed, settle } from "../state/editor";
+import { afterEdit, canChange, changed, settle } from "../state/editor";
 import { applyAffine, Floating, type Affine } from "../engine/floating";
 import { IDENTITY } from "../engine/xform";
 import type { Rect } from "../engine/selection";
@@ -65,9 +65,10 @@ const idOf = (o: object) => {
 /** The topmost shown shape layer under an image point. */
 function shapeLayerAt(d: Doc, x: number, y: number): Layer | null {
   const slack = (4 * viewport.dpr) / (d.view?.zoom ?? 1);
-  for (let i = d.layers.length - 1; i >= 0; i--) {
-    const l = d.layers[i];
-    if (l.visible && l.shape && hitsShape(l.shape, x, y, slack)) return l;
+  const all = d.allLayers;
+  for (let i = all.length - 1; i >= 0; i--) {
+    const l = all[i];
+    if (l.shape && d.shows(l) && hitsShape(l.shape, x, y, slack)) return l;
   }
   return null;
 }
@@ -99,9 +100,10 @@ function lineEndAt(d: Doc, sx: number, sy: number): 0 | 1 | null {
 /** The topmost shown text layer whose text is under an image point. */
 function textLayerAt(d: Doc, x: number, y: number): Layer | null {
   const slack = (4 * viewport.dpr) / (d.view?.zoom ?? 1);
-  for (let i = d.layers.length - 1; i >= 0; i--) {
-    const l = d.layers[i];
-    if (l.visible && l.text && hitsText(l.text, x, y, slack)) return l;
+  const all = d.allLayers;
+  for (let i = all.length - 1; i >= 0; i--) {
+    const l = all[i];
+    if (l.text && d.shows(l) && hitsText(l.text, x, y, slack)) return l;
   }
   return null;
 }
@@ -609,6 +611,7 @@ export function Viewport({ doc }: { doc: Doc }) {
         if (!pixels) toast({ kind: "info", title: t("Nothing is selected"), description: t("Select something to move its outline.") });
         return;
       }
+      if (pixels && !canChange(d, d.active, "position")) return;
       if (pixels && d.active && !d.active.visible) {
         toast({ kind: "warning", title: t("The layer is hidden"), description: t("Show it to move its pixels.") });
         return;
@@ -652,6 +655,7 @@ export function Viewport({ doc }: { doc: Doc }) {
       drag.current = { kind: "lasso", points: [[ix, iy]], mode: modeFor(e) };
       return;
     }
+    if ((tool === "paint-bucket" || tool === "gradient") && !canChange(d, d.active, "pixels")) return;
     if (tool === "paint-bucket") {
       // Shift fills matching colours everywhere; Ctrl looks at the whole image (or the layer, when the option is on).
       bucketFill(d, ix, iy, secondary ? app.secondary : app.primary, { global: e.shiftKey || app.bucket.global, sampleImage: e.ctrlKey !== app.bucket.sampleImage });
@@ -665,6 +669,7 @@ export function Viewport({ doc }: { doc: Doc }) {
         moveSource(d, ix, iy);
         return;
       }
+      if (!canChange(d, d.active, "pixels")) return;
       const r = tool === "smudge" ? SmudgeStroke.start(d, ix, iy, rs) : RetouchStroke.start(d, tool, ix, iy, rs);
       if (!r) return;
       // Red-eye works on a click.
@@ -678,6 +683,7 @@ export function Viewport({ doc }: { doc: Doc }) {
       capture();
       // Inside the selection: drag it to where the replacement comes from. Elsewhere: draw the area.
       if (insideSelection(d, ix, iy)) {
+        if (!canChange(d, d.active, "pixels")) return;
         const p = PatchDrag.begin(d, ix, iy, app.clone.sampleAll);
         if (p) {
           drag.current = { kind: "patch", p };
@@ -715,6 +721,7 @@ export function Viewport({ doc }: { doc: Doc }) {
       settle(d);
       // On another shape: edit it (and move it, when dragged).
       const under = shapeLayerAt(d, ix, iy);
+      if (under && !canChange(d, under, "pixels")) return;
       if (under) {
         const s = beginShape(ShapeSession.edit(d, under));
         if (s) {
@@ -744,6 +751,7 @@ export function Viewport({ doc }: { doc: Doc }) {
       e.preventDefault();
       const hit = textLayerAt(d, ix, iy);
       if (cur && hit === cur.layer) return;
+      if (hit && !canChange(d, hit, "pixels")) return;
       // A click on text edits it; anywhere else starts new text with its first baseline at the click.
       settle(d);
       const style = { ...textTool.style, text: "Hg", x: 0, y: 0, color: [0, 0, 0, 1] as [number, number, number, number] };
@@ -761,6 +769,7 @@ export function Viewport({ doc }: { doc: Doc }) {
     const s = paintSettings(tool);
     const layer = d.active;
     if (!s || !layer) return;
+    if (!app.quickMask && !canChange(d, layer, "pixels")) return;
     if (!layer.visible && !app.quickMask) {
       toast({ kind: "warning", title: t("The layer is hidden"), description: t("Show it to paint on it.") });
       return;
@@ -793,7 +802,7 @@ export function Viewport({ doc }: { doc: Doc }) {
   function pick(d: Doc, ix: number, iy: number) {
     const g = drag.current;
     if (g?.kind !== "pick") return;
-    const px = readPixel(d, ix, iy, g.composite ? null : d.active ?? null);
+    const px = readPixel(d, ix, iy, g.composite || d.active?.children ? null : d.active ?? null);
     if (!px) return;
     app[g.target] = { r: px[0], g: px[1], b: px[2], a: Math.round((px[3] / 255) * 100) / 100 };
     bump();

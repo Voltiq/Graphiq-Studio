@@ -17,20 +17,7 @@ import { bindTarget, createTexture, deleteTexture } from "./gl";
 import { drawSelection, FULL, type Selection } from "./selection";
 import { Tile } from "./tile";
 
-let scratch: [WebGLTexture, WebGLTexture] | null = null;
 const freeComp: WebGLTexture[] = [];
-
-function scratchPair(): [WebGLTexture, WebGLTexture] {
-  if (!scratch) {
-    const { gl } = getGpu();
-    scratch = [createTexture(gl, T, T), createTexture(gl, T, T)];
-    for (const s of scratch) {
-      gl.bindTexture(gl.TEXTURE_2D, s);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    }
-  }
-  return scratch;
-}
 
 function takeCompTexture(): WebGLTexture {
   return freeComp.pop() ?? createTexture(getGpu().gl, T, T, { mipmaps: true });
@@ -61,19 +48,6 @@ function bindSelection(u: Record<string, WebGLUniformLocation>, sel: Selection |
   gl.activeTexture(gl.TEXTURE0);
 }
 
-/** Layers that show something in tile `idx`, bottom first. */
-function contributors(doc: Doc, idx: number): Layer[] {
-  const s = doc.stroke;
-  const f = doc.floating;
-  const adj = doc.adjusting;
-  return doc.layers.filter(
-    (l) =>
-      l.visible &&
-      l.opacity > 0 &&
-      (l.tiles[idx] || (s && s.layerId === l.id && s.tiles.has(idx) && s.mode !== 2) || (f && f.layerId === l.id && f.tile(idx)) || (adj?.touchesEmpty && adj.layerId === l.id)),
-  );
-}
-
 interface Pass {
   tile: Tile | null;
   opacity: number;
@@ -84,15 +58,16 @@ interface Pass {
   targetTex?: WebGLTexture | null;
   /** Moved pixels over this layer's own. */
   floatTex?: WebGLTexture | null;
-  /** Pixels in place of the tile's (an adjustment's preview). */
-  srcTex?: WebGLTexture;
+  /** Pixels in place of the tile's (an adjustment's preview, a group's layers). */
+  srcTex?: WebGLTexture | null;
+  /** Mixes the backdrop towards the source by the opacity instead of blending (a pass-through group's opacity). */
+  lerp?: boolean;
 }
 
-/** Composites `passes` (bottom first) for tile `idx` into `target`, through the scratch pair. */
-function stackInto(doc: Doc, idx: number, passes: Pass[], target: WebGLTexture) {
+/** Binds the composite program and what stays the same for every pass of tile `idx`. */
+function beginPasses(doc: Doc, idx: number, withStroke: boolean) {
   const g = getGpu();
   const { gl } = g;
-  const [a, b] = scratchPair();
   const { x, y } = doc.tileRect(idx);
   const u = g.composite.u;
   gl.useProgram(g.composite.program);
@@ -106,37 +81,44 @@ function stackInto(doc: Doc, idx: number, passes: Pass[], target: WebGLTexture) 
   gl.uniform1i(u.u_float, 4);
   gl.uniform1i(u.u_strokeTarget, 5);
   gl.uniform2f(u.u_origin, x, y);
-  if (passes.some((p) => p.strokeTex)) bindSelection(u, doc.selection, idx);
-  let back: WebGLTexture | null = null;
-  passes.forEach((pass, i) => {
-    const to = i === passes.length - 1 ? target : i % 2 === 0 ? a : b;
-    bindTarget(gl, to, T, T);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, back);
-    gl.uniform1i(u.u_hasBackdrop, back ? 1 : 0);
-    gl.activeTexture(gl.TEXTURE1);
-    const src = pass.srcTex ?? (pass.tile ? pass.tile.tex() : null);
-    gl.bindTexture(gl.TEXTURE_2D, src);
-    gl.uniform1i(u.u_hasSrc, src ? 1 : 0);
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, pass.strokeTex ?? null);
-    gl.uniform1i(u.u_strokeMode, pass.strokeTex ? pass.stroke!.mode : 0);
-    if (pass.strokeTex) {
-      gl.uniform4f(u.u_strokeColor, ...pass.stroke!.color);
-      gl.uniform1f(u.u_strokeOpacity, pass.stroke!.opacity);
-      gl.uniform1i(u.u_strokeWet, pass.stroke!.wet ? 1 : 0);
-    }
-    gl.activeTexture(gl.TEXTURE4);
-    gl.bindTexture(gl.TEXTURE_2D, pass.floatTex ?? null);
-    gl.uniform1i(u.u_hasFloat, pass.floatTex ? 1 : 0);
-    gl.activeTexture(gl.TEXTURE5);
-    gl.bindTexture(gl.TEXTURE_2D, pass.targetTex ?? null);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.uniform1f(u.u_opacity, pass.opacity);
-    gl.uniform1i(u.u_mode, pass.mode);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    back = to;
-  });
+  if (withStroke) bindSelection(u, doc.selection, idx);
+}
+
+/** One layer over `back` into `to`. */
+function drawPass(back: WebGLTexture | null, pass: Pass, to: WebGLTexture) {
+  const g = getGpu();
+  const { gl } = g;
+  const u = g.composite.u;
+  bindTarget(gl, to, T, T);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, back);
+  gl.uniform1i(u.u_hasBackdrop, back ? 1 : 0);
+  gl.activeTexture(gl.TEXTURE1);
+  const src = pass.srcTex !== undefined ? pass.srcTex : pass.tile ? pass.tile.tex() : null;
+  gl.bindTexture(gl.TEXTURE_2D, src);
+  gl.uniform1i(u.u_hasSrc, src ? 1 : 0);
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D, pass.strokeTex ?? null);
+  gl.uniform1i(u.u_strokeMode, pass.strokeTex ? pass.stroke!.mode : 0);
+  if (pass.strokeTex) {
+    gl.uniform4f(u.u_strokeColor, ...pass.stroke!.color);
+    gl.uniform1f(u.u_strokeOpacity, pass.stroke!.opacity);
+    gl.uniform1i(u.u_strokeWet, pass.stroke!.wet ? 1 : 0);
+  }
+  gl.activeTexture(gl.TEXTURE4);
+  gl.bindTexture(gl.TEXTURE_2D, pass.floatTex ?? null);
+  gl.uniform1i(u.u_hasFloat, pass.floatTex ? 1 : 0);
+  gl.activeTexture(gl.TEXTURE5);
+  gl.bindTexture(gl.TEXTURE_2D, pass.targetTex ?? null);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.uniform1f(u.u_opacity, pass.opacity);
+  gl.uniform1i(u.u_mode, pass.mode);
+  gl.uniform1i(u.u_lerp, pass.lerp ? 1 : 0);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+function endPasses() {
+  const { gl } = getGpu();
   gl.activeTexture(gl.TEXTURE4);
   gl.bindTexture(gl.TEXTURE_2D, null);
   gl.activeTexture(gl.TEXTURE5);
@@ -144,12 +126,102 @@ function stackInto(doc: Doc, idx: number, passes: Pass[], target: WebGLTexture) 
   gl.activeTexture(gl.TEXTURE0);
 }
 
+/**
+ * How a layer stack is drawn for one tile. `live` shows what's in progress over the layers (the
+ * stroke being painted, pixels being moved, an adjustment's preview); merging leaves it out.
+ */
+interface Composer {
+  doc: Doc;
+  idx: number;
+  live: boolean;
+  /** The adjustment preview's pixels for this tile, rendered before compositing starts. */
+  adjTex?: WebGLTexture;
+  targetTex?: WebGLTexture | null;
+  /** Layers in the list given at the top count as shown even when hidden (merging a hidden layer down). */
+  force?: Set<Layer>;
+  /** The bottom layer drawn as Normal at full opacity (its own are kept on the merged layer). */
+  base?: Layer;
+  passes: number;
+}
+
+/** Whether a layer shows anything in the tile. */
+function shows(c: Composer, l: Layer): boolean {
+  if ((!l.visible && !c.force?.has(l)) || l.opacity <= 0) return false;
+  if (l.children) return l.children.some((k) => shows(c, k));
+  if (l.tiles[c.idx]) return true;
+  if (!c.live) return false;
+  const { doc, idx } = c;
+  const s = doc.stroke;
+  const f = doc.floating;
+  const adj = doc.adjusting;
+  return !!((s && s.layerId === l.id && s.tiles.has(idx) && s.mode !== 2) || (f && f.layerId === l.id && f.tile(idx)) || (adj?.touchesEmpty && adj.layerId === l.id));
+}
+
+function leafPass(c: Composer, l: Layer): Pass {
+  const base = c.base === l;
+  const pass: Pass = { tile: l.tiles[c.idx], opacity: base ? 1 : l.opacity, mode: base ? 0 : BLEND_INDEX[l.blend] };
+  if (!c.live) return pass;
+  const { doc, idx } = c;
+  const s = doc.stroke;
+  const strokeTex = s && s.layerId === l.id ? s.tiles.get(idx) : undefined;
+  pass.strokeTex = strokeTex;
+  pass.stroke = s ?? undefined;
+  pass.targetTex = strokeTex ? c.targetTex : null;
+  pass.floatTex = doc.floating && doc.floating.layerId === l.id ? doc.floating.tile(idx) : null;
+  if (doc.adjusting && doc.adjusting.layerId === l.id) pass.srcTex = c.adjTex;
+  return pass;
+}
+
+/**
+ * Draws the layers of `list` that show, bottom first, over `back`. The last pass goes into `out`
+ * when given, else into a temporary texture; the result is returned. `back` is the caller's: it's
+ * never given back here, but textures made along the way are.
+ */
+function composeList(c: Composer, list: Layer[], back: WebGLTexture | null, out: WebGLTexture | null): WebGLTexture | null {
+  const items = list.filter((l) => shows(c, l));
+  let cur = back;
+  items.forEach((l, i) => {
+    const to = out && i === items.length - 1 ? out : takeTileTexture();
+    if (!l.children) {
+      drawPass(cur, leafPass(c, l), to);
+      c.passes++;
+    } else if (l.passThrough && l.opacity >= 1 && c.base !== l) {
+      // Its layers blend into what's below as if they weren't in a group.
+      composeList(c, l.children, cur, to);
+    } else if (l.passThrough && c.base !== l) {
+      const inner = composeList(c, l.children, cur, null)!;
+      drawPass(cur, { tile: null, srcTex: inner, opacity: l.opacity, mode: 0, lerp: true }, to);
+      giveTileTexture(inner);
+      c.passes++;
+    } else {
+      // Its layers are drawn on their own, and the result blends in like one layer.
+      const inner = composeList(c, l.children, null, null)!;
+      const base = c.base === l;
+      drawPass(cur, { tile: null, srcTex: inner, opacity: base ? 1 : l.opacity, mode: base ? 0 : BLEND_INDEX[l.blend] }, to);
+      giveTileTexture(inner);
+      c.passes++;
+    }
+    if (cur && cur !== back) giveTileTexture(cur);
+    cur = to;
+  });
+  return cur;
+}
+
+/** Composites `list` for tile `idx` into `target`; false when nothing in it shows there. */
+function composeInto(c: Composer, list: Layer[], target: WebGLTexture): boolean {
+  if (!list.some((l) => shows(c, l))) return false;
+  beginPasses(c.doc, c.idx, c.live && !!c.doc.stroke);
+  composeList(c, list, null, target);
+  endPasses();
+  return true;
+}
+
 /** Rebuilds one composite tile. Returns how many layer passes it took. */
 export function compositeTile(doc: Doc, idx: number): number {
   const { gl } = getGpu();
   doc.compVersion++;
-  const layers = contributors(doc, idx);
-  if (layers.length === 0) {
+  const c: Composer = { doc, idx, live: true, passes: 0 };
+  if (!doc.layers.some((l) => shows(c, l))) {
     if (doc.comp[idx]) freeCompTexture(doc.comp[idx]!);
     doc.comp[idx] = null;
     return 0;
@@ -158,44 +230,33 @@ export function compositeTile(doc: Doc, idx: number): number {
   const s = doc.stroke;
   // The preview renders first: it uses a program of its own.
   const adj = doc.adjusting;
-  const srcTex = adj && layers.some((l) => l.id === adj.layerId) ? adj.render(idx) : undefined;
+  const adjLayer = adj ? doc.layer(adj.layerId) : undefined;
+  if (adj && adjLayer && shows(c, adjLayer)) c.adjTex = adj.render(idx);
   // So does the stroke's target.
-  const targetTex = s?.mode === 3 && s.target && s.tiles.has(idx) ? s.target(idx) : null;
-  stackInto(
-    doc,
-    idx,
-    layers.map((l) => {
-      const strokeTex = s && s.layerId === l.id ? s.tiles.get(idx) : undefined;
-      const floatTex = doc.floating && doc.floating.layerId === l.id ? doc.floating.tile(idx) : null;
-      const own = adj && adj.layerId === l.id ? srcTex : undefined;
-      return { tile: l.tiles[idx], opacity: l.opacity, mode: BLEND_INDEX[l.blend], strokeTex, stroke: s ?? undefined, floatTex, srcTex: own, targetTex: strokeTex ? targetTex : null };
-    }),
-    comp,
-  );
+  c.targetTex = s?.mode === 3 && s.target && s.tiles.has(idx) ? s.target(idx) : null;
+  composeInto(c, doc.layers, comp);
   gl.bindTexture(gl.TEXTURE_2D, comp);
   gl.generateMipmap(gl.TEXTURE_2D);
-  return layers.length;
+  return c.passes;
 }
 
-/** Merges layer tiles (bottom first, each with its opacity and blend mode) for tile `idx` into `target`. */
-export function mergeTile(doc: Doc, idx: number, passes: { tile: Tile | null; opacity: number; mode: number }[], target: WebGLTexture) {
-  stackInto(doc, idx, passes, target);
+/** `layers` (groups and all) merged for tile `idx` into `target`; false when nothing shows there. */
+export function composeLayers(doc: Doc, idx: number, layers: Layer[], target: WebGLTexture): boolean {
+  return composeInto({ doc, idx, live: false, passes: 0 }, layers, target);
 }
 
 /**
  * Layers merged into new tiles: each with its own opacity and blend mode over
  * the ones below, the bottom one as if normal at full opacity when `asBase`.
+ * The layers given count as shown even when hidden; those in groups don't.
  */
 export function mergeTiles(doc: Doc, layers: Layer[], asBase = true): (Tile | null)[] {
   const out: (Tile | null)[] = new Array(doc.tileCount).fill(null);
+  const force = new Set(layers);
   for (let idx = 0; idx < doc.tileCount; idx++) {
-    const passes: Pass[] = layers
-      .map((l, i) => ({ tile: l.tiles[idx], opacity: asBase && i === 0 ? 1 : l.opacity, mode: asBase && i === 0 ? 0 : BLEND_INDEX[l.blend] }))
-      .filter((p) => p.tile);
-    if (!passes.length) continue;
     const tex = takeTileTexture();
-    stackInto(doc, idx, passes, tex);
-    out[idx] = new Tile(tex).retain();
+    if (composeInto({ doc, idx, live: false, passes: 0, force, base: asBase ? layers[0] : undefined }, layers, tex)) out[idx] = new Tile(tex).retain();
+    else giveTileTexture(tex);
   }
   return out;
 }

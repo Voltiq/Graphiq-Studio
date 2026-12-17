@@ -328,7 +328,7 @@ function DialogHost() {
         body = doc ? <ExportDialog doc={doc} /> : null;
         break;
       case "layer-props": {
-        const layer = doc?.layers.find((l) => l.id === dialog.layerId);
+        const layer = doc?.layer(dialog.layerId);
         body = doc && layer ? <LayerPropertiesDialog doc={doc} layer={layer} /> : null;
         break;
       }

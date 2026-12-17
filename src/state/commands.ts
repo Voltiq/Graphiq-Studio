@@ -38,11 +38,15 @@ const hasDoc = () => activeDoc() !== null;
 const canUndo = () => !!liveSession() || !!activeDoc()?.history.canUndo;
 const canRedo = () => !!activeDoc()?.history.canRedo;
 const hasLayerBelow = () => {
-  const d = activeDoc();
-  return !!d && d.layers.indexOf(d.active!) > 0;
+  const a = activeDoc()?.active;
+  return !!a && (!!a.children || activeDoc()!.siblingsOf(a).indexOf(a) > 0);
 };
+const isGroup = () => !!activeDoc()?.active?.children;
 const hasSelection = () => !!activeDoc()?.selection;
-const multiLayer = () => (activeDoc()?.layers.length ?? 0) > 1;
+const multiLayer = () => {
+  const d = activeDoc();
+  return !!d && (d.layers.length > 1 || d.layers[0] !== d.active);
+};
 
 function cycleTab(dir: 1 | -1) {
   if (!app.docs.length) return;
@@ -180,8 +184,11 @@ function commandList(): Command[] {
     // Layers
     { id: "layer.new", label: t("Add new layer"), icon: "plus", keys: ["Ctrl+Shift+N"], enabled: hasDoc, run: layerCommands.add },
     { id: "layer.delete", label: t("Delete layer"), icon: "trash-2", keys: ["Ctrl+Shift+Delete"], enabled: multiLayer, run: layerCommands.remove },
+    { id: "layer.newGroup", label: t("New group"), icon: "folder-plus", enabled: hasDoc, run: layerCommands.addGroup },
+    { id: "layer.group", label: t("Group layers"), icon: "folder", enabled: hasDoc, run: layerCommands.group },
+    { id: "layer.ungroup", label: t("Ungroup layers"), icon: "folder-open", enabled: isGroup, run: layerCommands.ungroup },
     { id: "layer.duplicate", label: t("Duplicate layer"), icon: "copy", keys: ["Ctrl+Shift+D"], enabled: hasDoc, run: layerCommands.duplicate },
-    { id: "layer.mergeDown", label: t("Merge layer down"), icon: "merge", keys: ["Ctrl+M"], enabled: hasLayerBelow, run: layerCommands.mergeDown },
+    { id: "layer.mergeDown", label: t("Merge layer down / merge group"), icon: "merge", keys: ["Ctrl+M"], enabled: hasLayerBelow, run: layerCommands.mergeDown },
     { id: "layer.toggle", label: t("Show or hide layer"), icon: "eye", keys: ["Ctrl+,"], enabled: hasDoc, run: layerCommands.toggleVisible },
     { id: "layer.flipH", label: t("Flip layer horizontal"), icon: "flip-horizontal-2", enabled: hasDoc, run: layerCommands.flipH },
     { id: "layer.flipV", label: t("Flip layer vertical"), icon: "flip-vertical-2", enabled: hasDoc, run: layerCommands.flipV },
@@ -277,7 +284,7 @@ export const MENUS: { id: string; label: string; items: MenuEntry[] }[] = [
   {
     id: "layers",
     label: "Layers",
-    items: ["layer.new", "layer.duplicate", "layer.delete", "layer.mergeDown", "-", "layer.toggle", "layer.flipH", "layer.flipV", "-", "layer.up", "layer.down", "-", "layer.properties"],
+    items: ["layer.new", "layer.duplicate", "layer.delete", "layer.mergeDown", "-", "layer.newGroup", "layer.group", "layer.ungroup", "-", "layer.toggle", "layer.flipH", "layer.flipV", "-", "layer.up", "layer.down", "-", "layer.properties"],
   },
   { id: "help", label: "Help", items: ["help.shortcuts", "help.updates", "-", "help.about"] },
 ];

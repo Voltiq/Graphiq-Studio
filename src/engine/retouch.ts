@@ -8,18 +8,28 @@
  * - or pixels worked out on the CPU for a rectangle (healing), written over the snapshot.
  */
 
-import { BLEND_INDEX } from "./blend";
 import type { Doc, Layer } from "./document";
 import { getGpu, giveTileTexture, T, takeTileTexture } from "./context";
 import { bindTarget, createProgram, type Program } from "./gl";
 import { QUAD_VS } from "./shaders";
-import { mergeTile } from "./renderer";
-import type { Tile } from "./tile";
+import { composeLayers } from "./renderer";
 import type { Rect } from "./selection";
+
+/** A layer tree with its tiles held, so it stays as it is while a stroke reads it. */
+function freeze(list: Layer[]): Layer[] {
+  return list.map((l) => ({ ...l, tiles: l.tiles.map((t) => t?.retain() ?? null), children: l.children && freeze(l.children) }));
+}
+
+function thaw(list: Layer[]) {
+  for (const l of list) {
+    for (const t of l.tiles) t?.release();
+    if (l.children) thaw(l.children);
+  }
+}
 
 /** The pixels a stroke reads: the active layer, or every visible layer merged, frozen at the stroke's start. */
 export class Snapshot {
-  private layers: { tiles: (Tile | null)[]; opacity: number; blend: Layer["blend"] }[];
+  private layers: Layer[];
   private merged = new Map<number, WebGLTexture | null>();
   private readonly mergedAll: boolean;
 
@@ -29,8 +39,7 @@ export class Snapshot {
     all: boolean,
   ) {
     this.mergedAll = all;
-    const from = all ? doc.layers.filter((l) => l.visible && l.opacity > 0) : [layer];
-    this.layers = from.map((l) => ({ tiles: l.tiles.map((t) => t?.retain() ?? null), opacity: l.opacity, blend: l.blend }));
+    this.layers = freeze(all ? doc.layers : [layer]);
   }
 
   /** Tile `idx` of the snapshot; null where it's empty (or past the canvas). */
@@ -38,20 +47,17 @@ export class Snapshot {
     if (idx < 0 || idx >= this.doc.tileCount) return null;
     if (!this.mergedAll) return this.layers[0]?.tiles[idx]?.tex() ?? null;
     if (this.merged.has(idx)) return this.merged.get(idx)!;
-    const passes = this.layers
-      .map((l) => ({ tile: l.tiles[idx], opacity: l.opacity, mode: BLEND_INDEX[l.blend] }))
-      .filter((p) => p.tile);
-    let tex: WebGLTexture | null = null;
-    if (passes.length) {
-      tex = takeTileTexture();
-      mergeTile(this.doc, idx, passes, tex);
+    let tex: WebGLTexture | null = takeTileTexture();
+    if (!composeLayers(this.doc, idx, this.layers, tex)) {
+      giveTileTexture(tex);
+      tex = null;
     }
     this.merged.set(idx, tex);
     return tex;
   }
 
   release() {
-    for (const l of this.layers) for (const t of l.tiles) t?.release();
+    thaw(this.layers);
     for (const tex of this.merged.values()) if (tex) giveTileTexture(tex);
     this.merged.clear();
     this.layers = [];

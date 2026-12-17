@@ -33,7 +33,7 @@ import { maskFromShape, type SelectMode } from "../engine/selection";
 import { t } from "../lib/i18n";
 import { toast } from "../lib/toast";
 import { activeDoc, app, bump, type Rgba } from "./app";
-import { afterEdit, changed, settle } from "./editor";
+import { afterEdit, canChange, changed, settle } from "./editor";
 import { applyShape } from "./select";
 
 const KEY = "graphiq-studio.pen";
@@ -409,7 +409,7 @@ export const pathCommands = {
   fill: () =>
     withPath((doc, p) => {
       const layer = doc.active;
-      if (!layer) return;
+      if (!canChange(doc, layer, "pixels")) return;
       if (!layer.visible) return hidden();
       const b = pathBounds(p);
       if (!b || isEmptyPath(p)) return nothing();
@@ -422,7 +422,7 @@ export const pathCommands = {
   stroke: () =>
     withPath((doc, p) => {
       const layer = doc.active;
-      if (!layer) return;
+      if (!canChange(doc, layer, "pixels")) return;
       if (!layer.visible) return hidden();
       if (isEmptyPath(p)) return nothing();
       const s = app.brush;

@@ -177,6 +177,8 @@ export function NumberField({
 }) {
   const [text, setText] = useState(String(value));
   const [editing, setEditing] = useState(false);
+  // Typed but not yet applied: leaving the field applies it; otherwise leaving changes nothing.
+  const typed = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
   useEffect(() => {
@@ -184,6 +186,7 @@ export function NumberField({
   }, [value, editing]);
 
   function apply(raw: string) {
+    typed.current = false;
     const v = evaluate(raw);
     if (v === null) {
       setText(String(value));
@@ -244,15 +247,19 @@ export function NumberField({
           }}
           onBlur={() => {
             setEditing(false);
-            apply(text);
+            if (typed.current) apply(text);
           }}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            typed.current = true;
+            setText(e.target.value);
+          }}
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === "Enter") {
               apply(text);
               input.current?.select();
             } else if (e.key === "Escape") {
+              typed.current = false;
               setText(String(value));
               input.current?.blur();
             } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {

@@ -1,32 +1,62 @@
 import { useRef, useState } from "react";
-import { Copy, Eye, EyeOff, Merge, Plus, SlidersHorizontal, Shapes, Trash2, Type } from "lucide-react";
-import { BLEND_MODES, BLEND_NAMES, type BlendMode } from "../engine/blend";
-import { moveLayer, sealLastStep, setActive, setLayerProps, type Doc, type Layer } from "../engine/document";
+import {
+  ChevronRight,
+  Copy,
+  Eye,
+  EyeOff,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  Lock,
+  LockOpen,
+  Merge,
+  Move,
+  Paintbrush,
+  Plus,
+  Shapes,
+  SlidersHorizontal,
+  Trash2,
+  Type,
+} from "lucide-react";
+import { BLEND_NAMES } from "../engine/blend";
+import { LABEL_COLORS, moveLayerTo, sealLastStep, setActive, setLayerProps, type Doc, type Layer, type LayerLock, type Place } from "../engine/document";
 import { t } from "../lib/i18n";
 import { cx } from "../lib/utils";
 import { openDialog } from "../state/dialogs";
-import { changed, layerCommands, settle } from "../state/editor";
+import { canChange, changed, layerCommands, settle } from "../state/editor";
 import { beginText, TextSession } from "../state/text";
 import { beginShape, ShapeSession } from "../state/shapes";
 import { app, bump, useApp } from "../state/app";
+import { blendOptions, blendProps, blendValue, LABEL_NAMES, type BlendChoice } from "./layerChoices";
 import { Thumb } from "./Thumb";
 import { IconButton } from "./ui/Button";
 import { NumberField } from "./ui/Controls";
+import { Menu, type MenuRequest } from "./ui/Menu";
 import { Select } from "./ui/Select";
 
+/** Where a dragged layer would land: above or below a row, or into a group at its top. */
+interface Drop {
+  id: number;
+  where: "above" | "below" | "into";
+}
+
 /**
- * The Layers panel, top layer first: thumbnail, name (double-click to
- * rename), visibility, and the blend mode and opacity of the selected layer.
- * Drag a row to move the layer.
+ * The Layers panel, top layer first, groups as folders that open and close:
+ * thumbnail, name (double-click to rename), visibility, locks and colour
+ * label, and the blend mode and opacity of the selected layer. Drag a row to
+ * move the layer, onto a group to put it in; Ctrl+click and Shift+click pick
+ * several layers to group or delete together.
  */
 export function LayersPanel({ doc }: { doc: Doc }) {
   useApp();
   const active = doc.active;
-  const rows = [...doc.layers].reverse();
+  const rows = doc.panelRows();
   const [renaming, setRenaming] = useState<number | null>(null);
-  const [dragging, setDragging] = useState<{ id: number; over: number } | null>(null);
+  const [dragging, setDragging] = useState<{ id: number; drop: Drop | null } | null>(null);
+  const [menu, setMenu] = useState<MenuRequest | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const press = useRef<{ id: number; y: number; started: boolean } | null>(null);
+  const lockedAll = !!active && doc.locked(active, "all");
 
   function props(p: Parameters<typeof setLayerProps>[2], label: string, merge = false) {
     if (!active) return;
@@ -34,14 +64,101 @@ export function LayersPanel({ doc }: { doc: Doc }) {
     changed();
   }
 
-  /** Row index (top first) the pointer is over, for the drop line. */
-  function slotAt(clientY: number): number {
+  function setLock(layer: Layer, key: keyof LayerLock) {
+    const lock = { ...layer.lock, [key]: !layer.lock?.[key] };
+    const on = lock[key];
+    setLayerProps(doc, layer, { lock: lock.pixels || lock.position || lock.all ? lock : undefined }, on ? t("Lock layer") : t("Unlock layer"));
+    changed();
+  }
+
+  /** The row and part of it the pointer is over, for the drop marker. */
+  function dropAt(clientY: number, dragged: Layer): Drop | null {
     const items = [...(list.current?.querySelectorAll<HTMLElement>(".layer-row") ?? [])];
     for (let i = 0; i < items.length; i++) {
       const r = items[i].getBoundingClientRect();
-      if (clientY < r.top + r.height / 2) return i;
+      if (clientY > r.bottom && i < items.length - 1) continue;
+      const row = rows[i];
+      if (!row) return null;
+      const f = (clientY - r.top) / r.height;
+      // Not into itself or a group inside it.
+      if (row.layer === dragged || isInside(dragged, row.layer)) return null;
+      if (row.layer.children) return { id: row.layer.id, where: f < 0.25 ? "above" : f > 0.75 && row.layer.collapsed ? "below" : "into" };
+      return { id: row.layer.id, where: f < 0.5 ? "above" : "below" };
     }
-    return items.length;
+    return null;
+  }
+
+  function placeOf(drop: Drop): Place | null {
+    const target = doc.layer(drop.id);
+    if (!target) return null;
+    if (drop.where === "into") return { list: target.children!, index: target.children!.length };
+    const list = doc.siblingsOf(target);
+    const i = list.indexOf(target);
+    return { list, index: drop.where === "above" ? i + 1 : i };
+  }
+
+  /** A click on a row: selects it, or with Ctrl / Shift picks it along with others. */
+  function pick(layer: Layer, e: { ctrlKey: boolean; shiftKey: boolean; metaKey: boolean }) {
+    if (e.ctrlKey || e.metaKey) {
+      if (layer.id === doc.activeId) return;
+      if (doc.picked.has(layer.id)) doc.picked.delete(layer.id);
+      else {
+        doc.picked.add(doc.activeId);
+        doc.activeId = layer.id;
+      }
+      doc.picked.delete(layer.id);
+      doc.touch();
+      changed();
+      return;
+    }
+    if (e.shiftKey && active) {
+      const a = rows.findIndex((r) => r.layer === active);
+      const b = rows.findIndex((r) => r.layer === layer);
+      doc.picked.clear();
+      for (let i = Math.min(a, b); i <= Math.max(a, b); i++) doc.picked.add(rows[i].layer.id);
+      doc.picked.delete(layer.id);
+      doc.activeId = layer.id;
+      doc.touch();
+      changed();
+      return;
+    }
+    doc.picked.clear();
+    if (doc.activeId !== layer.id) setActive(doc, layer.id);
+    changed();
+  }
+
+  function rowMenu(layer: Layer, x: number, y: number) {
+    const lock = layer.lock ?? {};
+    setMenu({
+      x,
+      y,
+      items: [
+        { label: t("Layer properties…"), icon: SlidersHorizontal, shortcut: "F4", onSelect: () => openDialog({ kind: "layer-props", docId: doc.id, layerId: layer.id }) },
+        { label: t("Duplicate layer"), icon: Copy, shortcut: "Ctrl+Shift+D", onSelect: layerCommands.duplicate },
+        { label: t("Group layers"), icon: FolderPlus, onSelect: layerCommands.group },
+        ...(layer.children ? [{ label: t("Ungroup layers"), icon: FolderOpen, onSelect: layerCommands.ungroup }] : []),
+        { label: layer.children ? t("Merge group") : t("Merge layer down"), icon: Merge, shortcut: "Ctrl+M", onSelect: layerCommands.mergeDown },
+        { type: "separator" },
+        { label: t("Lock pixels"), icon: Paintbrush, checked: !!lock.pixels, disabled: !!layer.children, onSelect: () => setLock(layer, "pixels") },
+        { label: t("Lock position"), icon: Move, checked: !!lock.position, onSelect: () => setLock(layer, "position") },
+        { label: t("Lock all"), icon: Lock, checked: !!lock.all, onSelect: () => setLock(layer, "all") },
+        { type: "separator" },
+        {
+          type: "submenu",
+          label: t("Colour label"),
+          items: [
+            { label: t("None"), checked: !layer.label, onSelect: () => (setLayerProps(doc, layer, { label: undefined }, t("Colour label")), changed()) },
+            ...LABEL_COLORS.map((c) => ({
+              label: t(LABEL_NAMES[c]),
+              checked: layer.label === c,
+              onSelect: () => (setLayerProps(doc, layer, { label: c }, t("Colour label")), changed()),
+            })),
+          ],
+        },
+        { type: "separator" },
+        { label: layer.children ? t("Delete group") : t("Delete layer"), icon: Trash2, danger: true, onSelect: layerCommands.remove },
+      ],
+    });
   }
 
   return (
@@ -52,8 +169,16 @@ export function LayersPanel({ doc }: { doc: Doc }) {
         </h2>
         <div className="panel-actions">
           <IconButton icon={Plus} label={t("Add new layer")} shortcut="Ctrl+Shift+N" spacing="compact" onClick={layerCommands.add} />
+          <IconButton icon={FolderPlus} label={t("Group layers")} spacing="compact" onClick={layerCommands.group} />
           <IconButton icon={Copy} label={t("Duplicate layer")} shortcut="Ctrl+Shift+D" spacing="compact" onClick={layerCommands.duplicate} />
-          <IconButton icon={Merge} label={t("Merge layer down")} shortcut="Ctrl+M" spacing="compact" disabled={doc.layers.indexOf(active!) <= 0} onClick={layerCommands.mergeDown} />
+          <IconButton
+            icon={Merge}
+            label={active?.children ? t("Merge group") : t("Merge layer down")}
+            shortcut="Ctrl+M"
+            spacing="compact"
+            disabled={!active || (!active.children && doc.siblingsOf(active).indexOf(active) <= 0)}
+            onClick={layerCommands.mergeDown}
+          />
           <IconButton
             icon={SlidersHorizontal}
             label={t("Layer properties…")}
@@ -61,38 +186,65 @@ export function LayersPanel({ doc }: { doc: Doc }) {
             spacing="compact"
             onClick={() => active && openDialog({ kind: "layer-props", docId: doc.id, layerId: active.id })}
           />
-          <IconButton icon={Trash2} label={t("Delete layer")} shortcut="Ctrl+Shift+Delete" spacing="compact" disabled={doc.layers.length < 2} onClick={layerCommands.remove} />
+          <IconButton
+            icon={Trash2}
+            label={t("Delete layer")}
+            shortcut="Ctrl+Shift+Delete"
+            spacing="compact"
+            disabled={doc.layers.length < 2 && doc.layers[0] === active}
+            onClick={layerCommands.remove}
+          />
         </div>
       </div>
 
       {active && (
-        <div className="layer-props-row">
-          <Select<BlendMode>
-            label={t("Blend mode")}
-            value={active.blend}
-            className="layer-blend"
-            options={BLEND_MODES.map((m) => ({ value: m, label: t(BLEND_NAMES[m]) }))}
-            onChange={(m) => props({ blend: m }, t("Blend mode"))}
-          />
-          <NumberField
-            label={t("Layer opacity")}
-            scrubLabel={t("Opacity")}
-            value={Math.round(active.opacity * 100)}
-            min={0}
-            max={100}
-            suffix="%"
-            width="4.75rem"
-            onChange={(v) => props({ opacity: v / 100 }, t("Layer opacity"), true)}
-            onCommit={() => sealLastStep(doc)}
-          />
-        </div>
+        <>
+          <div className="layer-props-row">
+            <Select<BlendChoice>
+              label={t("Blend mode")}
+              value={blendValue(active)}
+              className="layer-blend"
+              disabled={lockedAll}
+              options={blendOptions(active)}
+              onChange={(m) => props(blendProps(active, m), t("Blend mode"))}
+            />
+            <NumberField
+              key={active.id}
+              label={t("Layer opacity")}
+              scrubLabel={t("Opacity")}
+              value={Math.round(active.opacity * 100)}
+              min={0}
+              max={100}
+              suffix="%"
+              width="4.75rem"
+              disabled={lockedAll}
+              onChange={(v) => props({ opacity: v / 100 }, t("Layer opacity"), true)}
+              onCommit={() => sealLastStep(doc)}
+            />
+          </div>
+          <div className="layer-lock-row" role="group" aria-label={t("Lock")}>
+            <span className="layer-lock-label">{t("Lock")}</span>
+            <IconButton
+              icon={Paintbrush}
+              label={t("Lock pixels")}
+              spacing="compact"
+              selected={!!active.lock?.pixels}
+              aria-pressed={!!active.lock?.pixels}
+              disabled={!!active.children}
+              onClick={() => setLock(active, "pixels")}
+            />
+            <IconButton icon={Move} label={t("Lock position")} spacing="compact" selected={!!active.lock?.position} aria-pressed={!!active.lock?.position} onClick={() => setLock(active, "position")} />
+            <IconButton icon={active.lock?.all ? Lock : LockOpen} label={t("Lock all")} spacing="compact" selected={!!active.lock?.all} aria-pressed={!!active.lock?.all} onClick={() => setLock(active, "all")} />
+          </div>
+        </>
       )}
 
       <div
         ref={list}
         className={cx("layer-list", dragging && "is-dragging")}
-        role="listbox"
+        role="tree"
         aria-label={t("Layers")}
+        aria-multiselectable="true"
         onPointerMove={(e) => {
           const p = press.current;
           if (!p) return;
@@ -104,41 +256,43 @@ export function LayersPanel({ doc }: { doc: Doc }) {
               // Synthetic events.
             }
           }
-          if (p.started) setDragging({ id: p.id, over: slotAt(e.clientY) });
+          const dragged = doc.layer(p.id);
+          if (p.started && dragged) setDragging({ id: p.id, drop: dropAt(e.clientY, dragged) });
         }}
         onPointerUp={() => {
           const p = press.current;
           press.current = null;
-          if (p?.started && dragging) {
+          if (p?.started && dragging?.drop) {
             const layer = doc.layer(dragging.id);
-            if (layer) {
-              // Slots count from the top; the stack counts from the bottom.
-              const from = doc.layers.indexOf(layer);
-              let to = doc.layers.length - dragging.over;
-              if (to > from) to -= 1;
-              moveLayer(doc, layer, to);
+            const to = placeOf(dragging.drop);
+            if (layer && to && canChange(doc, layer, "all")) {
+              moveLayerTo(doc, layer, to);
+              const into = dragging.drop.where === "into" ? doc.layer(dragging.drop.id) : null;
+              if (into?.collapsed) into.collapsed = false;
               changed();
             }
           }
           setDragging(null);
         }}
       >
-        {rows.map((layer, i) => (
+        {rows.map(({ layer, depth }) => (
           <LayerRow
             key={layer.id}
             doc={doc}
             layer={layer}
+            depth={depth}
             selected={layer.id === active?.id}
+            picked={doc.picked.has(layer.id)}
             renaming={renaming === layer.id}
-            dropBefore={dragging?.over === i && dragging.id !== layer.id}
-            dropAfter={i === rows.length - 1 && dragging?.over === rows.length}
+            drop={dragging?.drop?.id === layer.id && dragging.id !== layer.id ? dragging.drop.where : null}
             lifted={dragging?.id === layer.id}
-            onPress={(y) => {
+            onPress={(y, e) => {
               press.current = { id: layer.id, y, started: false };
-              if (doc.activeId !== layer.id) {
-                setActive(doc, layer.id);
-                changed();
-              }
+              pick(layer, e);
+            }}
+            onMenu={(x, y) => {
+              if (!doc.picked.has(layer.id) && doc.activeId !== layer.id) pick(layer, { ctrlKey: false, shiftKey: false, metaKey: false });
+              rowMenu(layer, x, y);
             }}
             onRename={(name) => {
               setRenaming(null);
@@ -151,49 +305,79 @@ export function LayersPanel({ doc }: { doc: Doc }) {
           />
         ))}
       </div>
+      {menu && <Menu request={menu} onClose={() => setMenu(null)} />}
     </section>
   );
+}
+
+function isInside(group: Layer, layer: Layer): boolean {
+  return !!group.children?.some((c) => c === layer || isInside(c, layer));
 }
 
 function LayerRow({
   doc,
   layer,
+  depth,
   selected,
+  picked,
   renaming,
-  dropBefore,
-  dropAfter,
+  drop,
   lifted,
   onPress,
+  onMenu,
   onRename,
   onStartRename,
 }: {
   doc: Doc;
   layer: Layer;
+  depth: number;
   selected: boolean;
+  picked: boolean;
   renaming: boolean;
-  dropBefore: boolean;
-  dropAfter: boolean;
+  drop: Drop["where"] | null;
   lifted: boolean;
-  onPress: (y: number) => void;
+  onPress: (y: number, e: { ctrlKey: boolean; shiftKey: boolean; metaKey: boolean }) => void;
+  onMenu: (x: number, y: number) => void;
   onRename: (name: string) => void;
   onStartRename: () => void;
 }) {
+  const group = !!layer.children;
+  const locked = !!(layer.lock?.all || layer.lock?.pixels || layer.lock?.position);
   return (
     <div
-      className={cx("layer-row", selected && "is-selected", !layer.visible && "is-hidden", dropBefore && "drop-before", dropAfter && "drop-after", lifted && "is-lifted")}
-      role="option"
-      aria-selected={selected}
+      className={cx(
+        "layer-row",
+        group && "is-group",
+        selected && "is-selected",
+        picked && "is-picked",
+        !layer.visible && "is-hidden",
+        drop === "above" && "drop-before",
+        drop === "below" && "drop-after",
+        drop === "into" && "drop-into",
+        lifted && "is-lifted",
+        layer.label && `label-${layer.label}`,
+      )}
+      style={{ paddingLeft: `calc(var(--space-050) + ${depth} * 1rem)` }}
+      role="treeitem"
+      aria-level={depth + 1}
+      aria-selected={selected || picked}
+      aria-expanded={group ? !layer.collapsed : undefined}
       onPointerDown={(e) => {
         if (e.button !== 0 || (e.target as HTMLElement).closest("button, input")) return;
-        onPress(e.clientY);
+        onPress(e.clientY, e);
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onMenu(e.clientX, e.clientY);
       }}
       onDoubleClick={(e) => {
         // A text layer's thumbnail edits its text; another's opens its properties.
         if ((e.target as HTMLElement).closest(".layer-thumb-wrap") && (layer.text || layer.shape)) editLiveLayer(doc, layer);
-        else if ((e.target as HTMLElement).closest(".layer-thumb")) openDialog({ kind: "layer-props", docId: doc.id, layerId: layer.id });
+        else if ((e.target as HTMLElement).closest(".layer-thumb-wrap")) openDialog({ kind: "layer-props", docId: doc.id, layerId: layer.id });
         else if (!(e.target as HTMLElement).closest("button")) onStartRename();
       }}
     >
+      {layer.label && <span className="layer-label-bar" aria-hidden="true" />}
       <button
         type="button"
         className="layer-eye"
@@ -207,8 +391,32 @@ function LayerRow({
       >
         {layer.visible ? <Eye size={15} aria-hidden="true" /> : <EyeOff size={15} aria-hidden="true" />}
       </button>
-      <span className="layer-thumb-wrap">
-        <Thumb doc={doc} layer={layer} rev={layer.rev} width={42} height={30} className="layer-thumb" />
+      {group ? (
+        <button
+          type="button"
+          className={cx("layer-fold", !layer.collapsed && "is-open")}
+          aria-label={layer.collapsed ? t("Open group") : t("Close group")}
+          onClick={() => {
+            layer.collapsed = !layer.collapsed;
+            // A layer in a group that closes can't stay selected out of sight.
+            if (layer.collapsed && doc.active && isInside(layer, doc.active)) doc.activeId = layer.id;
+            doc.touch();
+            bump();
+          }}
+        >
+          <ChevronRight size={14} aria-hidden="true" />
+        </button>
+      ) : null}
+      <span className={cx("layer-thumb-wrap", group && "is-folder")}>
+        {group ? (
+          layer.collapsed ? (
+            <Folder size={18} aria-hidden="true" />
+          ) : (
+            <FolderOpen size={18} aria-hidden="true" />
+          )
+        ) : (
+          <Thumb doc={doc} layer={layer} rev={layer.rev} width={42} height={30} className="layer-thumb" />
+        )}
         {layer.text && (
           <span className="layer-text-mark" data-tooltip={t("Text layer: double-click to edit")}>
             <Type size={11} aria-hidden="true" />
@@ -239,15 +447,27 @@ function LayerRow({
           {layer.name}
         </span>
       )}
-      {layer.blend !== "normal" && <span className="layer-badge">{t(BLEND_NAMES[layer.blend])}</span>}
+      {group && !layer.passThrough && <span className="layer-badge">{t(BLEND_NAMES[layer.blend])}</span>}
+      {!group && layer.blend !== "normal" && <span className="layer-badge">{t(BLEND_NAMES[layer.blend])}</span>}
       {layer.opacity < 1 && <span className="layer-badge layer-badge-mono">{Math.round(layer.opacity * 100)}%</span>}
+      {locked && (
+        <span className="layer-lock-mark" data-tooltip={lockText(layer.lock!)}>
+          <Lock size={12} aria-label={lockText(layer.lock!)} />
+        </span>
+      )}
     </div>
   );
+}
+
+function lockText(k: LayerLock): string {
+  if (k.all) return t("Locked");
+  return [k.pixels && t("Pixels locked"), k.position && t("Position locked")].filter(Boolean).join(" · ");
 }
 
 /** Switches to the text or shape tool, editing a text or shape layer. */
 function editLiveLayer(doc: Doc, layer: Layer) {
   settle(doc);
+  if (!canChange(doc, layer, "pixels")) return;
   if (layer.text) {
     app.tool = "text";
     beginText(TextSession.edit(doc, layer));

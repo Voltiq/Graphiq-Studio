@@ -4,7 +4,7 @@
  * cropping to it. Every change is one undo step.
  */
 
-import { commit, reshape, selectionStep, tilesStep, type Doc } from "../engine/document";
+import { commit, mapPixels, reshape, selectionStep, tilesStep, type Doc } from "../engine/document";
 import { fillSelection, flush, transformTiles } from "../engine/renderer";
 import {
   combine,
@@ -23,7 +23,7 @@ import {
 import { t } from "../lib/i18n";
 import { toast } from "../lib/toast";
 import { activeDoc, app, type Rgba } from "./app";
-import { afterEdit, changed } from "./editor";
+import { afterEdit, canChange, changed } from "./editor";
 import { fit, setView, viewport } from "./viewport";
 import { fitView } from "../engine/view";
 
@@ -117,7 +117,7 @@ export const selectCommands = {
   erase: () =>
     withDoc((doc) => {
       const layer = doc.active;
-      if (!layer) return;
+      if (!canChange(doc, layer, "pixels")) return;
       const changes = fillSelection(doc, layer, 2, [0, 0, 0, 0]);
       if (changes.size) commit(doc, tilesStep(doc, layer, changes, t("Erase selection"), "eraser"));
       done();
@@ -125,7 +125,7 @@ export const selectCommands = {
   fill: (which: "primary" | "secondary") =>
     withDoc((doc) => {
       const layer = doc.active;
-      if (!layer) return;
+      if (!canChange(doc, layer, "pixels")) return;
       const c: Rgba = app[which];
       const changes = fillSelection(doc, layer, 1, [c.r / 255, c.g / 255, c.b / 255, c.a]);
       if (changes.size) commit(doc, tilesStep(doc, layer, changes, t("Fill selection"), "paint-bucket"));
@@ -143,7 +143,7 @@ export const selectCommands = {
       const cols = Math.ceil(b.w / 512);
       const rows = Math.ceil(b.h / 512);
       const m: [number, number, number, number, number, number] = [1, 0, 0, 1, -b.x, -b.y];
-      const layers = doc.layers.map((l) => ({ ...l, text: undefined, shape: undefined, tiles: transformTiles(doc, l, m, cols, rows), rev: l.rev + 1 }));
+      const layers = doc.layers.map((l) => mapPixels(l, (k) => transformTiles(doc, k, m, cols, rows)));
       remember(doc);
       reshape(doc, b.w, b.h, layers, t("Crop to selection"), "crop", null, m);
       fit(doc, true);

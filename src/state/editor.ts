@@ -5,7 +5,28 @@
  * state and asks for a redraw.
  */
 
-import { addLayer, deleteLayer, duplicateLayer, moveLayer, newLayer, nextLayerName, replaceLayers, reshape, setLayerProps, type Doc, type Layer } from "../engine/document";
+import {
+  addLayer,
+  combine,
+  commit,
+  deleteLayer,
+  duplicateLayer,
+  groupLayers,
+  removeStep,
+  mapPixels,
+  moveLayer,
+  moveLayerTo,
+  newGroup,
+  newLayer,
+  nextLayerName,
+  replaceLayers,
+  reshape,
+  setLayerProps,
+  spliceLayers,
+  ungroupLayers,
+  type Doc,
+  type Layer,
+} from "../engine/document";
 import { forgetSelection } from "./select";
 import { Floating } from "../engine/floating";
 import { blankDoc, decode, docFromImage, encode, FORMAT_INFO, type ExportFormat } from "../engine/io";
@@ -208,48 +229,133 @@ function withDoc(fn: (doc: Doc, layer: Layer) => void) {
   changed();
 }
 
+/** Says why the active layer can't be changed this way, or returns true when it can. */
+export function canChange(doc: Doc, layer: Layer | undefined, what: "pixels" | "position" | "all"): layer is Layer {
+  if (!layer) return false;
+  if (what !== "all" && layer.children) {
+    toast({ kind: "info", title: t("A group has no pixels of its own"), description: t("Pick a layer in the group to change it.") });
+    return false;
+  }
+  if (doc.locked(layer, what)) {
+    toast({
+      kind: "info",
+      title: t("“{0}” is locked", layer.name),
+      description: what === "position" ? t("Unlock its position in the Layers panel to move it.") : t("Unlock it in the Layers panel to change it."),
+    });
+    return false;
+  }
+  return true;
+}
+
 export const layerCommands = {
   add: () => withDoc((doc) => addLayer(doc, newLayer(doc, nextLayerName(doc)))),
+  addGroup: () => withDoc((doc) => addLayer(doc, newGroup(doc, nextGroupName(doc)), doc.placeNew(), t("New group"))),
   duplicate: () => withDoc((doc, layer) => duplicateLayer(doc, layer)),
   remove: () =>
-    withDoc((doc, layer) => {
-      if (!deleteLayer(doc, layer)) toast({ kind: "info", title: t("An image needs at least one layer") });
+    withDoc((doc) => {
+      const layers = doc.pickedLayers().filter((l) => canChange(doc, l, "all"));
+      if (!layers.length) return;
+      if (layers.length === 1) {
+        if (!deleteLayer(doc, layers[0], layers[0].children ? t("Delete group") : t("Delete layer"))) toast({ kind: "info", title: t("An image needs at least one layer") });
+        return;
+      }
+      // Several: one step that deletes them all, keeping at least one layer in the image.
+      const steps = [];
+      for (const l of layers) if (doc.layers.length > 1 || doc.layers[0] !== l) steps.push(removeStep(doc, l, t("Delete layers")));
+      if (steps.length) commit(doc, combine(t("Delete layers"), "trash-2", steps));
+      doc.picked.clear();
     }),
   mergeDown: () =>
     withDoc((doc, layer) => {
-      const i = doc.layers.indexOf(layer);
+      const list = doc.siblingsOf(layer);
+      const i = list.indexOf(layer);
+      if (layer.children) {
+        // A group merges into one layer.
+        if (!canChange(doc, layer, "all")) return;
+        const merged: Layer = { ...newLayer(doc, layer.name), opacity: layer.opacity, blend: layer.passThrough ? "normal" : layer.blend, visible: layer.visible, label: layer.label };
+        merged.tiles = mergeTiles(doc, layer.children.filter((l) => l.visible), false);
+        spliceLayers(doc, list, i, 1, [merged], merged.id, t("Merge group"), "merge");
+        return;
+      }
       if (i <= 0) return;
-      const below = doc.layers[i - 1];
-      const merged: Layer = { ...newLayer(doc, below.name), opacity: below.opacity, blend: below.blend, visible: below.visible };
+      const below = list[i - 1];
+      if (below.children) return void toast({ kind: "info", title: t("Can't merge into a group"), description: t("Merge the group first, or move the layer into it.") });
+      if (!canChange(doc, below, "pixels") || !canChange(doc, layer, "all")) return;
+      const merged: Layer = { ...newLayer(doc, below.name), opacity: below.opacity, blend: below.blend, visible: below.visible, label: below.label };
       merged.tiles = mergeTiles(doc, [below, layer]);
-      const layers = [...doc.layers.slice(0, i - 1), merged, ...doc.layers.slice(i + 1)];
-      replaceLayers(doc, layers, merged.id, t("Merge down"), "merge");
+      spliceLayers(doc, list, i - 1, 2, [merged], merged.id, t("Merge down"), "merge");
     }),
   flatten: () =>
     withDoc((doc) => {
-      if (doc.layers.length < 2 && doc.layers[0]?.blend === "normal" && doc.layers[0]?.opacity === 1) return;
+      const only = doc.layers[0];
+      if (doc.layers.length < 2 && !only?.children && only?.blend === "normal" && only?.opacity === 1) return;
       const visible = doc.layers.filter((l) => l.visible);
       const flat = newLayer(doc, t("Background"));
       flat.tiles = mergeTiles(doc, visible, false);
       replaceLayers(doc, [flat], flat.id, t("Flatten"), "layers");
     }),
+  group: () =>
+    withDoc((doc) => {
+      const layers = doc.pickedLayers();
+      if (!layers.length) return;
+      groupLayers(doc, layers, newGroup(doc, nextGroupName(doc)), t("Group layers"));
+    }),
+  ungroup: () =>
+    withDoc((doc, layer) => {
+      if (!layer.children) return void toast({ kind: "info", title: t("Pick a group to ungroup") });
+      if (!canChange(doc, layer, "all")) return;
+      ungroupLayers(doc, layer);
+    }),
   toggleVisible: () => withDoc((doc, layer) => setLayerProps(doc, layer, { visible: !layer.visible }, layer.visible ? t("Hide layer") : t("Show layer"))),
-  moveUp: () => withDoc((doc, layer) => moveLayer(doc, layer, doc.layers.indexOf(layer) + 1)),
-  moveDown: () => withDoc((doc, layer) => moveLayer(doc, layer, doc.layers.indexOf(layer) - 1)),
-  moveTop: () => withDoc((doc, layer) => moveLayer(doc, layer, doc.layers.length - 1)),
+  moveUp: () =>
+    withDoc((doc, layer) => {
+      const list = doc.siblingsOf(layer);
+      const i = list.indexOf(layer);
+      const parent = doc.parentOf(layer);
+      // At the top of a group, it steps out above the group.
+      if (i === list.length - 1 && parent) moveLayerTo(doc, layer, { list: doc.siblingsOf(parent), index: doc.siblingsOf(parent).indexOf(parent) + 1 });
+      else moveLayer(doc, layer, i + 1);
+    }),
+  moveDown: () =>
+    withDoc((doc, layer) => {
+      const list = doc.siblingsOf(layer);
+      const i = list.indexOf(layer);
+      const parent = doc.parentOf(layer);
+      if (i === 0 && parent) moveLayerTo(doc, layer, { list: doc.siblingsOf(parent), index: doc.siblingsOf(parent).indexOf(parent) });
+      else moveLayer(doc, layer, i - 1);
+    }),
+  moveTop: () => withDoc((doc, layer) => moveLayer(doc, layer, doc.siblingsOf(layer).length - 1)),
   moveBottom: () => withDoc((doc, layer) => moveLayer(doc, layer, 0)),
-  selectAbove: () => withDoc((doc, layer) => (doc.activeId = doc.layers[Math.min(doc.layers.length - 1, doc.layers.indexOf(layer) + 1)].id)),
-  selectBelow: () => withDoc((doc, layer) => (doc.activeId = doc.layers[Math.max(0, doc.layers.indexOf(layer) - 1)].id)),
-  selectTop: () => withDoc((doc) => (doc.activeId = doc.layers[doc.layers.length - 1].id)),
-  selectBottom: () => withDoc((doc) => (doc.activeId = doc.layers[0].id)),
+  selectAbove: () => withDoc((doc, layer) => selectRow(doc, layer, -1)),
+  selectBelow: () => withDoc((doc, layer) => selectRow(doc, layer, 1)),
+  selectTop: () => withDoc((doc) => selectRow(doc, null, -Infinity)),
+  selectBottom: () => withDoc((doc) => selectRow(doc, null, Infinity)),
   flipH: () => withDoc((doc, layer) => transformLayer(doc, layer, [-1, 0, 0, 1, doc.width, 0], t("Flip layer horizontally"))),
   flipV: () => withDoc((doc, layer) => transformLayer(doc, layer, [1, 0, 0, -1, 0, doc.height], t("Flip layer vertically"))),
 };
 
+function nextGroupName(doc: Doc): string {
+  const all = doc.allLayers;
+  const names = new Set(all.map((l) => l.name));
+  let n = all.filter((l) => l.children).length + 1;
+  while (names.has(t("Group {0}", n))) n++;
+  return t("Group {0}", n);
+}
+
+/** Selects the row `step` rows away in the Layers panel (±Infinity: the top or bottom one). */
+function selectRow(doc: Doc, layer: Layer | null, step: number) {
+  const rows = doc.panelRows();
+  const i = layer ? rows.findIndex((r) => r.layer === layer) : 0;
+  const j = step === -Infinity ? 0 : step === Infinity ? rows.length - 1 : Math.max(0, Math.min(rows.length - 1, i + step));
+  doc.activeId = rows[j].layer.id;
+  doc.picked.clear();
+}
+
 function transformLayer(doc: Doc, layer: Layer, m: Affine, label: string) {
-  const moved: Layer = { ...layer, text: undefined, shape: undefined, tiles: transformTiles(doc, layer, m, doc.cols, doc.rows), rev: layer.rev + 1 };
-  const layers = doc.layers.map((l) => (l === layer ? moved : l));
-  replaceLayers(doc, layers, doc.activeId === layer.id ? moved.id : doc.activeId, label, "flip-horizontal-2");
+  if (!canChange(doc, layer, "position")) return;
+  const moved = mapPixels(layer, (l) => transformTiles(doc, l, m, doc.cols, doc.rows));
+  const list = doc.siblingsOf(layer);
+  spliceLayers(doc, list, list.indexOf(layer), 1, [moved], doc.activeId === layer.id ? moved.id : doc.activeId, label, "flip-horizontal-2");
 }
 
 // ----- Image -----
@@ -257,7 +363,7 @@ function transformLayer(doc: Doc, layer: Layer, m: Affine, label: string) {
 function transformImage(doc: Doc, m: Affine, width: number, height: number, label: string, icon: string) {
   const cols = Math.ceil(width / 512);
   const rows = Math.ceil(height / 512);
-  const layers = doc.layers.map((l) => ({ ...l, text: undefined, shape: undefined, tiles: transformTiles(doc, l, m, cols, rows), rev: l.rev + 1 }));
+  const layers = doc.layers.map((l) => mapPixels(l, (k) => transformTiles(doc, k, m, cols, rows)));
   const resized = width !== doc.width || height !== doc.height;
   reshape(doc, width, height, layers, label, icon, null, m);
   if (resized) fit(doc, true);

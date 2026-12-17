@@ -12,7 +12,7 @@ import type { Lut } from "../engine/tone";
 import { t } from "../lib/i18n";
 import { activeDoc, app } from "./app";
 import { openDialog } from "./dialogs";
-import { afterEdit, changed, settle } from "./editor";
+import { afterEdit, canChange, changed, settle } from "./editor";
 
 /** The values each dialog was last confirmed with, to start from next time. */
 export const lastParams: Partial<Record<AdjustId, Params>> = {};
@@ -33,6 +33,7 @@ export function runAdjustment(d: AdjustDef) {
   const doc = activeDoc();
   if (!doc?.active) return;
   settle(doc);
+  if (!canChange(doc, doc.active, "pixels")) return;
   if (d.params.length || d.dialog) openDialog({ kind: "adjust", docId: doc.id, id: d.id });
   else applyAdjustment(d);
 }
@@ -83,6 +84,7 @@ export function runAuto(id: AutoId) {
   const a = AUTO.find((x) => x.id === id);
   if (!doc || !layer || !a) return;
   settle(doc);
+  if (!canChange(doc, layer, "pixels")) return;
   const h = layerHistogram(doc, layer);
   if (!h.total) return;
   applyAdjustment(ADJUST.levels, {}, levelsLut(a.levels(h)), a.name, a.icon);

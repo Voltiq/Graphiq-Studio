@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Link2, Link2Off } from "lucide-react";
-import { BLEND_MODES, BLEND_NAMES, type BlendMode } from "../engine/blend";
-import { setLayerProps, type Doc, type Layer } from "../engine/document";
+import { LABEL_COLORS, setLayerProps, type Doc, type Layer, type LayerLock, type LayerProps } from "../engine/document";
+import { blendOptions, blendProps, blendValue, LABEL_NAMES, type BlendChoice } from "./layerChoices";
 import { FORMAT_INFO, type ExportFormat } from "../engine/io";
 import { pickSavePath } from "../lib/api";
 import { t } from "../lib/i18n";
@@ -185,10 +185,11 @@ export function ExportDialog({ doc }: { doc: Doc }) {
 
 export function LayerPropertiesDialog({ doc, layer }: { doc: Doc; layer: Layer }) {
   useApp();
-  const original = useMemo(() => ({ name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend }), [layer]);
+  const pick = (l: Layer): LayerProps => ({ name: l.name, visible: l.visible, opacity: l.opacity, blend: l.blend, passThrough: l.passThrough, label: l.label, lock: l.lock });
+  const original = useMemo(() => pick(layer), [layer]);
   const [name, setName] = useState(layer.name);
   // Changes show live; Cancel puts the layer back, OK makes them one undo step.
-  const preview = (p: Partial<Layer>) => {
+  const preview = (p: LayerProps) => {
     Object.assign(layer, p);
     doc.markLayerDirty(layer);
     changed();
@@ -198,15 +199,20 @@ export function LayerPropertiesDialog({ doc, layer }: { doc: Doc; layer: Layer }
     closeDialog();
   };
   const ok = () => {
-    const now = { name: name.trim() || original.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend };
+    const now = { ...pick(layer), name: name.trim() || original.name };
     Object.assign(layer, original);
     setLayerProps(doc, layer, now, t("Layer properties"));
     changed();
     closeDialog();
   };
+  const lock = layer.lock ?? {};
+  const setLock = (k: keyof LayerLock, v: boolean) => {
+    const next = { ...lock, [k]: v };
+    preview({ lock: next.pixels || next.position || next.all ? next : undefined });
+  };
   return (
     <Modal
-      title={t("Layer properties")}
+      title={layer.children ? t("Group properties") : t("Layer properties")}
       size="small"
       onClose={cancel}
       onSubmit={ok}
@@ -232,7 +238,7 @@ export function LayerPropertiesDialog({ doc, layer }: { doc: Doc; layer: Layer }
       </Checkbox>
       <div className="form-field">
         <span className="form-label">{t("Blend mode")}</span>
-        <Select<BlendMode> label={t("Blend mode")} value={layer.blend} options={BLEND_MODES.map((m) => ({ value: m, label: t(BLEND_NAMES[m]) }))} onChange={(m) => preview({ blend: m })} />
+        <Select<BlendChoice> label={t("Blend mode")} value={blendValue(layer)} options={blendOptions(layer)} onChange={(m) => preview(blendProps(layer, m))} />
       </div>
       <SliderField
         label={t("Opacity")}
@@ -246,6 +252,38 @@ export function LayerPropertiesDialog({ doc, layer }: { doc: Doc; layer: Layer }
         parse={(v) => v / 100}
         onChange={(v) => preview({ opacity: v })}
       />
+      <div className="form-field">
+        <span className="form-label">{t("Colour label")}</span>
+        <div className="label-swatches" role="radiogroup" aria-label={t("Colour label")}>
+          <button type="button" role="radio" aria-checked={!layer.label} className="label-swatch is-none" aria-label={t("None")} data-tooltip={t("None")} onClick={() => preview({ label: undefined })} />
+          {LABEL_COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              role="radio"
+              aria-checked={layer.label === c}
+              className={`label-swatch label-${c}`}
+              aria-label={t(LABEL_NAMES[c])}
+              data-tooltip={t(LABEL_NAMES[c])}
+              onClick={() => preview({ label: c })}
+            />
+          ))}
+        </div>
+      </div>
+      <div className="form-field">
+        <span className="form-label">{t("Lock")}</span>
+        {!layer.children && (
+          <Checkbox checked={!!lock.pixels} onChange={(v) => setLock("pixels", v)}>
+            {t("Pixels")}
+          </Checkbox>
+        )}
+        <Checkbox checked={!!lock.position} onChange={(v) => setLock("position", v)}>
+          {t("Position")}
+        </Checkbox>
+        <Checkbox checked={!!lock.all} onChange={(v) => setLock("all", v)}>
+          {t("All")}
+        </Checkbox>
+      </div>
     </Modal>
   );
 }

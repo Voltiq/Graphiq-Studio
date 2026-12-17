@@ -7,7 +7,7 @@
  * One session runs at a time; anything else that changes the document commits it first (settle).
  */
 
-import { addLayerStep, commit as commitStep, newLayer, type Doc, type Layer } from "../engine/document";
+import { addLayerStep, commit as commitStep, newLayer, type Doc, type Layer, type Place } from "../engine/document";
 import type { Step } from "../engine/history";
 import type { ShapeSpec } from "../engine/shapes";
 import type { TextSpec } from "../engine/text";
@@ -47,7 +47,7 @@ export abstract class LiveSession<K extends LiveKey> {
   private readonly before: Tiles;
   private readonly beforeSpec: SpecFor<K> | undefined;
   private readonly beforeName: string;
-  private readonly index: number;
+  private readonly at: Place;
   private readonly prevActive: number;
 
   protected constructor(
@@ -58,11 +58,12 @@ export abstract class LiveSession<K extends LiveKey> {
   ) {
     this.prevActive = doc.activeId;
     if (isNew) {
-      this.index = doc.layers.indexOf(doc.active!) + 1;
-      doc.layers.splice(this.index, 0, layer);
+      this.at = doc.placeNew();
+      this.at.list.splice(this.at.index, 0, layer);
       this.before = layer.tiles;
     } else {
-      this.index = doc.layers.indexOf(layer);
+      const list = doc.siblingsOf(layer);
+      this.at = { list, index: list.indexOf(layer) };
       // The session keeps the layer's old tiles; the layer gets a reference of its own.
       this.before = layer.tiles;
       layer.tiles = retainAll(layer.tiles);
@@ -74,7 +75,7 @@ export abstract class LiveSession<K extends LiveKey> {
 
   /** A new layer for a session to start with, numbered among its kind ("Star 1", "Star 2"). */
   protected static blank(doc: Doc, base: string): Layer {
-    const names = new Set(doc.layers.map((l) => l.name));
+    const names = new Set(doc.allLayers.map((l) => l.name));
     let n = 1;
     while (names.has(`${base} ${n}`)) n++;
     return newLayer(doc, `${base} ${n}`);
@@ -148,9 +149,9 @@ export abstract class LiveSession<K extends LiveKey> {
     if (this.isEmpty()) return this.revert();
     const { add, edit, icon } = this.labels();
     if (this.isNew) {
-      doc.layers.splice(doc.layers.indexOf(layer), 1);
+      this.at.list.splice(this.at.list.indexOf(layer), 1);
       doc.activeId = this.prevActive;
-      const step = addLayerStep(doc, layer, this.index, add);
+      const step = addLayerStep(doc, layer, this.at, add);
       step.icon = icon;
       commitStep(doc, step);
     } else if (!same(this.beforeSpec, this.spec) || this.beforeName !== layer.name) {
@@ -176,7 +177,7 @@ export abstract class LiveSession<K extends LiveKey> {
     const { doc, layer } = this;
     if (this.isNew) {
       doc.markLayerDirty(layer);
-      doc.layers.splice(doc.layers.indexOf(layer), 1);
+      this.at.list.splice(this.at.list.indexOf(layer), 1);
       releaseAll(layer.tiles);
       layer.tiles = layer.tiles.map(() => null);
       doc.activeId = this.prevActive;

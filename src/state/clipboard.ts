@@ -10,14 +10,14 @@
 
 import { addLayerStep, Doc, newLayer, nextLayerName } from "../engine/document";
 import { Floating, readRegion } from "../engine/floating";
-import { tilesFromImage } from "../engine/renderer";
+import { mergeTiles, tilesFromImage } from "../engine/renderer";
 import { tightBounds } from "../engine/selection";
 import { toImage } from "../engine/view";
 import { IN_TAURI, errorText } from "../lib/api";
 import { t } from "../lib/i18n";
 import { toast } from "../lib/toast";
 import { activeDoc, app } from "./app";
-import { addDoc, afterEdit, changed, settle } from "./editor";
+import { addDoc, afterEdit, canChange, changed, settle } from "./editor";
 import { selectCommands } from "./select";
 
 interface Pixels {
@@ -165,12 +165,16 @@ async function copy(doc: Doc, merged: boolean): Promise<boolean> {
     return false;
   }
   const sel = doc.selection;
+  // A group copies its layers merged.
+  const from = layer?.children ? { ...layer, tiles: mergeTiles(doc, [layer], false) } : layer;
   try {
-    await writeImage(rect.w, rect.h, (into) => readRegion(doc, layer ?? null, rect, sel, into));
+    await writeImage(rect.w, rect.h, (into) => readRegion(doc, from ?? null, rect, sel, into));
     return true;
   } catch (e) {
     failed(t("Couldn't copy"), e);
     return false;
+  } finally {
+    if (from !== layer) from?.tiles.forEach((t) => t?.release());
   }
 }
 
@@ -212,7 +216,7 @@ export const clipboardCommands = {
 
   cut: async () => {
     const doc = activeDoc();
-    if (doc && (await copy(doc, false))) selectCommands.erase();
+    if (doc && canChange(doc, doc.active, "pixels") && (await copy(doc, false))) selectCommands.erase();
   },
 
   /** `here`: floating on the active layer, ready to move; `layer`: the same, on a new layer; `image`: a new document. */
@@ -233,8 +237,10 @@ function place(px: Pixels, where: "here" | "layer" | "image") {
   if (where === "image" || !doc) return pasteIntoNewImage(px);
   settle(doc);
   let pre = null;
-  let layerId = doc.active?.id;
-  if (where === "layer" || layerId === undefined) {
+  let layerId = doc.active?.id ?? 0;
+  // Into a group or a locked layer, pasting makes a layer of its own.
+  const into = doc.active;
+  if (where === "layer" || !into || into.children || doc.locked(into, "pixels") || doc.locked(into, "position")) {
     const layer = newLayer(doc, nextLayerName(doc));
     pre = addLayerStep(doc, layer, undefined, t("New layer"));
     layerId = layer.id;

@@ -456,7 +456,8 @@ export class Floating implements FloatingView {
   syncDirect() {
     const doc = this.doc;
     const layer = this.pixels ? doc.layer(this.layerId) : null;
-    let direct = !!layer && layer.visible && layer.opacity === 1 && layer.blend === "normal";
+    // Only for a layer at the top of the stack itself, not in a group (the group's opacity and mode would apply).
+    let direct = !!layer && layer.visible && layer.opacity === 1 && layer.blend === "normal" && doc.layers.includes(layer);
     if (direct) for (const l of doc.layers.slice(doc.layers.indexOf(layer!) + 1)) if (l.visible && l.opacity > 0) direct = false;
     if (direct === this.direct) return;
     this.direct = direct;

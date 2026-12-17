@@ -13,7 +13,7 @@ import { toast } from "../lib/toast";
 import { colourContext } from "./adjust";
 import { activeDoc, bump } from "./app";
 import { openDialog } from "./dialogs";
-import { afterEdit, changed, settle } from "./editor";
+import { afterEdit, canChange, changed, settle } from "./editor";
 
 /** The values each filter was last confirmed with, to start from next time. */
 export const lastFilterParams: Partial<Record<FilterId, Params>> = {};
@@ -48,6 +48,7 @@ export function runFilter(d: FilterDef) {
   const doc = activeDoc();
   if (!doc?.active) return;
   settle(doc);
+  if (!canChange(doc, doc.active, "pixels")) return;
   openDialog({ kind: "filter", docId: doc.id, id: d.id });
 }
 
@@ -57,6 +58,7 @@ export function repeatFilter() {
   const layer = doc?.active;
   if (!doc || !layer || !lastFilter) return;
   settle(doc);
+  if (!canChange(doc, layer, "pixels")) return;
   const d = FILTER[lastFilter.id];
   const s = startSession(doc, layer, d, lastFilter.params);
   if (!s) return;

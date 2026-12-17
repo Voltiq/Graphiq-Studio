@@ -249,7 +249,7 @@ layer is copied for the preview; letting go makes the step in 0.29–0.37 s. A p
 0.65 s, a global fill 0.83 s, most of it reading the layer back to find the area.
 
 ## v0.6 — Non-destructive editing
-- [ ] Layer groups (nesting, pass-through), lock pixels / position / all, colour labels
+- [x] Layer groups (nesting, pass-through), lock pixels / position / all, colour labels
 - [ ] Layer masks (paint black / white, `Alt+click` to view, link / unlink), vector masks
 - [ ] Clipping masks (`Ctrl+Alt+G`)
 - [ ] Adjustment layers for every adjustment, editable at any time
@@ -258,6 +258,10 @@ layer is copied for the preview; letting go makes the step in 0.29–0.37 s. A p
 - [ ] Layer effects: drop shadow, inner shadow, outer / inner glow, stroke, bevel, colour / gradient overlay
 - [ ] **Edit stack**: one panel that lists every non-destructive step on a layer in order, with on / off,
       reorder, and a solo view of each step
+
+**Measured for v0.6.0** (8000 × 6000, test build, real input): painting keeps frames at 7 ms (median; p95 8)
+with no groups, in a pass-through group and in a Normal group at 50 % (drawn on its own first). Hiding a
+group costs no more than hiding a layer (one frame of about 0.05 s, the histogram counting again).
 
 ## v0.7 — Crop and transform
 - [ ] Crop (`C`-less: from the rail and `Enter` to commit) with ratio presets, rule-of-thirds / golden
