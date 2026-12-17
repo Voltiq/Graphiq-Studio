@@ -13,6 +13,7 @@ import { TextOptions } from "./TextOptions";
 import { ShapeOptions } from "./ShapeOptions";
 import { PenOptions } from "./PenOptions";
 import { CropOptions, PerspectiveOptions } from "./CropOptions";
+import { TransformOptions } from "./TransformOptions";
 import { cx } from "../lib/utils";
 import type { Doc } from "../engine/document";
 import { settle } from "../state/editor";
@@ -338,6 +339,8 @@ export function OptionBar() {
 
       {(a.tool === "move-pixels" || a.tool === "move-selection") && (
         <>
+          {doc && <TransformOptions doc={doc} />}
+          {doc && <span className="vsep" aria-hidden="true" />}
           {doc?.floating && (
             <>
               <Button spacing="compact" appearance="primary" iconBefore={Check} shortcut="Enter" onClick={() => settle(doc)}>
@@ -351,7 +354,9 @@ export function OptionBar() {
           )}
           <span className="opt-hint">
             {a.tool === "move-pixels"
-              ? t("Drag to move, a handle to scale, outside the box to rotate. Shift keeps the ratio or steps by 15°, Ctrl+drag moves a copy.")
+              ? doc?.floating
+                ? t("Shift keeps the ratio or steps by 15°; Alt works from the centre.")
+                : t("Drag to move, a handle to scale, outside the box to rotate. Shift keeps the ratio or steps by 15°, Ctrl+drag moves a copy.")
               : t("Moves the selection's outline, not the pixels. Drag a handle to scale, outside the box to rotate.")}
           </span>
         </>

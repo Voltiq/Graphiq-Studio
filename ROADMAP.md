@@ -294,11 +294,15 @@ group costs no more than hiding a layer (one frame of about 0.05 s, the histogra
 ## v0.7 — Crop and transform
 - [x] Crop (`C`-less: from the rail and `Enter` to commit) with ratio presets, rule-of-thirds / golden
       overlays, straighten by drawing a line, rotate by dragging outside, perspective crop
-- [ ] Free transform, scale, rotate, skew, distort, perspective; numeric entry; `Shift` / `Alt` modifiers;
+- [x] Free transform, scale, rotate, skew, distort, perspective; numeric entry; `Shift` / `Alt` modifiers;
       bicubic and Lanczos resampling
 - [ ] Warp (mesh and presets), Puppet-free liquify: push, twirl, pucker, bloat, reconstruct, freeze mask
 - [x] Image size (`Ctrl+R`) and canvas size (`Ctrl+Shift+R`) with anchor; rotate 90° (`Ctrl+H`, `Ctrl+G`),
       180°, arbitrary; flip horizontal / vertical (image and layer); layer rotate / zoom (`Ctrl+Shift+Z`)
+
+**Measured for v0.7.3** (8000 × 6000, test build, real input): Ctrl+T lifts the whole layer in one frame of
+0.28 s. Distort and perspective drags keep frames at 7 ms (median; p95 8, slowest 8). Putting a perspective
+transform down (bicubic) takes one frame of 0.46 s, and a typed 15° turn 0.53 s.
 
 **Measured for v0.7.2** (8000 × 6000, test build, real input): dragging a perspective crop corner keeps frames
 at 7 ms (median; p95 9, slowest 13). Straightening a strong trapezoid to 6166 × 5750 takes one frame of 0.46 s.

@@ -21,7 +21,7 @@
 import { getGpu, T, takeTileTexture } from "./context";
 import { bindTarget, createProgram, deleteTexture, type GL, type Program } from "./gl";
 import { Tile } from "./tile";
-import { invertAffine, type Affine } from "./xform";
+import { invertAffine, mulMat3, project, type Affine, type Mat3 } from "./xform";
 
 export type Resample = "auto" | "nearest" | "bilinear" | "bicubic" | "lanczos";
 
@@ -406,47 +406,7 @@ export function affineGrid(source: Grid, srcW: number, srcH: number, m: Affine, 
   return warpGrid(source, srcW, srcH, [i[0], i[2], i[4], i[1], i[3], i[5], 0, 0, 1], dstW, dstH, method);
 }
 
-/** A 3 × 3 matrix, by rows: (x, y, 1) -> (X, Y, W), the point being (X / W, Y / W). */
-export type Mat3 = [number, number, number, number, number, number, number, number, number];
-
-export function project(m: Mat3, x: number, y: number): [number, number] {
-  const w = m[6] * x + m[7] * y + m[8];
-  return [(m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w];
-}
-
-export function mulMat3(a: Mat3, b: Mat3): Mat3 {
-  const o = new Array(9).fill(0) as Mat3;
-  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) o[r * 3 + c] = a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c];
-  return o;
-}
-
-export function invertMat3(m: Mat3): Mat3 {
-  const [a, b, c, d, e, f, g, h, i] = m;
-  const A = e * i - f * h;
-  const B = -(d * i - f * g);
-  const C = d * h - e * g;
-  const det = a * A + b * B + c * C || 1e-12;
-  return [A / det, -(b * i - c * h) / det, (b * f - c * e) / det, B / det, (a * i - c * g) / det, -(a * f - c * d) / det, C / det, -(a * h - b * g) / det, (a * e - b * d) / det];
-}
-
-/** The transform taking the unit square's corners (0,0), (1,0), (1,1), (0,1) to `quad`'s, in that order. */
-export function squareToQuad(quad: [number, number][]): Mat3 {
-  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = quad;
-  const dx1 = x1 - x2;
-  const dx2 = x3 - x2;
-  const dy1 = y1 - y2;
-  const dy2 = y3 - y2;
-  const sx = x0 - x1 + x2 - x3;
-  const sy = y0 - y1 + y2 - y3;
-  let g = 0;
-  let h = 0;
-  if (Math.abs(sx) > 1e-9 || Math.abs(sy) > 1e-9) {
-    const den = dx1 * dy2 - dx2 * dy1 || 1e-12;
-    g = (sx * dy2 - dx2 * sy) / den;
-    h = (dx1 * sy - sx * dy1) / den;
-  }
-  return [x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h, 1];
-}
+export { invertMat3, mulMat3, project, squareToQuad, type Mat3 } from "./xform";
 
 /** How many source pixels one output pixel covers along the source's x and y, at output point (x, y). */
 function footprint(inv: Mat3, x: number, y: number): [number, number] {
@@ -464,7 +424,7 @@ export function warpTiles(tiles: (Tile | null)[], srcW: number, srcH: number, in
   return warpGrid(gridOf(tiles, srcW, srcH), srcW, srcH, inv, dstW, dstH, method);
 }
 
-function warpGrid(source: Grid, srcW: number, srcH: number, inv0: Mat3, dstW: number, dstH: number, method: Resample): (Tile | null)[] {
+export function warpGrid(source: Grid, srcW: number, srcH: number, inv0: Mat3, dstW: number, dstH: number, method: Resample): (Tile | null)[] {
   const cols = Math.ceil(dstW / T);
   const rows = Math.ceil(dstH / T);
   programs();

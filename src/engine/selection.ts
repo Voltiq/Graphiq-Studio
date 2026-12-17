@@ -19,6 +19,7 @@ import { bindFrame, getGpu, giveMaskTexture, T, takeMaskTexture } from "./contex
 import type { Doc } from "./document";
 import { bindTarget, createProgram, createTexture, deleteTexture, type Program } from "./gl";
 import { QUAD_VS } from "./shaders";
+import { glMat3, isAffine, type Xf } from "./xform";
 
 export const FULL = "full" as const;
 export type MaskTile = WebGLTexture | null | typeof FULL;
@@ -163,10 +164,11 @@ uniform vec2 u_target;
 uniform mat3 u_xf;
 out vec2 v_uv;
 void main() {
-  vec2 p = (u_xf * vec3(u_rect.xy + a_pos * u_rect.zw, 1.0)).xy;
+  vec3 q = u_xf * vec3(u_rect.xy + a_pos * u_rect.zw, 1.0);
+  vec2 p = q.xy / q.z;
   v_uv = u_uv.xy + a_pos * u_uv.zw;
   vec2 clip = p / u_target * 2.0 - 1.0;
-  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
+  gl_Position = vec4(clip.x * q.z, -clip.y * q.z, 0.0, q.z);
 }`;
 
 let programs: { combine: Program; screen: Program; ants: Program; tint: Program; bake: Program } | null = null;
@@ -714,7 +716,7 @@ export function drawSelection(
   phase: number,
   quickMask: boolean,
   /** Where the move tools have taken it, if anywhere. */
-  m: readonly number[] = [1, 0, 0, 1, 0, 0],
+  m: Xf = [1, 0, 0, 1, 0, 0],
 ) {
   const g = getGpu();
   const { gl } = g;
@@ -750,10 +752,10 @@ export function drawSelection(
     const ox = Math.round(v.x);
     const oy = Math.round(v.y);
     const z = v.zoom;
-    const moved = m[0] !== 1 || m[1] !== 0 || m[2] !== 0 || m[3] !== 1;
+    const moved = !isAffine(m) || m[0] !== 1 || m[1] !== 0 || m[2] !== 0 || m[3] !== 1;
     const filter = v.zoom >= 1 && !moved ? gl.NEAREST : gl.LINEAR;
     // Image to screen: the transform, then the view.
-    gl.uniformMatrix3fv(p.screen.u.u_xf, false, [z * m[0], z * m[1], 0, z * m[2], z * m[3], 0, z * m[4] + ox, z * m[5] + oy, 1]);
+    gl.uniformMatrix3fv(p.screen.u.u_xf, false, glMat3(m, z, ox, oy));
     gl.uniform2f(p.screen.u.u_target, width, height);
     const todo = new Set<number>();
     if (sel) {

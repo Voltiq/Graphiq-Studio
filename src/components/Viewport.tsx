@@ -9,9 +9,9 @@ import { toast } from "../lib/toast";
 import { activeDoc, app, bump, isMoveTool, paintSettings, rememberColor, retouchSettings, type Rgba } from "../state/app";
 import { afterEdit, canChange, changed, maskInk, settle } from "../state/editor";
 import { applyAffine, Floating, type Affine } from "../engine/floating";
-import { IDENTITY } from "../engine/xform";
+import { applyXf, cornerOf, IDENTITY, sideOf, type BoxOp, type Xf } from "../engine/xform";
 import type { Rect } from "../engine/selection";
-import { dragTransform, floatFor, HANDLES, insideQuad, moveBox, nudge, type XformOp } from "../state/transform";
+import { dragTransform, dragXf, floatFor, HANDLES, insideQuad, moveBox, nudge, type XformOp } from "../state/transform";
 import { commitCrop, cropCursor, cropDown, cropHit, cropMove, cropSession, cropUp, type CropDrag } from "../state/crop";
 import { commitPerspective, perspectiveDown, perspectiveHit, perspectiveMove, perspectiveSession, perspectiveUp, type PerspectiveDrag } from "../state/perspective";
 import { CropOverlay, PerspectiveOverlay } from "./CropOverlay";
@@ -44,13 +44,13 @@ type Drag =
   | { kind: "marquee"; shape: "rect" | "ellipse"; x0: number; y0: number; x1: number; y1: number; square: boolean; mode: SelectMode }
   | { kind: "lasso"; points: [number, number][]; mode: SelectMode }
   | { kind: "polygon"; points: [number, number][]; mode: SelectMode; hover: [number, number] | null }
-  | { kind: "xform"; op: XformOp; m0: Affine; box: Rect; start: [number, number]; float: Floating }
+  | { kind: "xform"; op: XformOp; m0: Xf; box: Rect; start: [number, number]; float: Floating }
   | { kind: "gradient"; g: GradientDrag; end: [number, number] }
   | { kind: "retouch"; r: RetouchStroke | SmudgeStroke }
   | { kind: "patch"; p: PatchDrag }
   | { kind: "text-move"; s: TextSession; start: [number, number]; x0: number; y0: number }
   | { kind: "shape-draw"; s: ShapeSession; x0: number; y0: number }
-  | { kind: "shape-edit"; s: ShapeSession; op: XformOp; box: Rect; start: [number, number] }
+  | { kind: "shape-edit"; s: ShapeSession; op: BoxOp; box: Rect; start: [number, number] }
   | { kind: "line-end"; s: ShapeSession; end: 0 | 1 }
   | { kind: "pen"; p: PenDrag }
   | { kind: "crop"; c: CropDrag }
@@ -114,14 +114,14 @@ function textLayerAt(d: Doc, x: number, y: number): Layer | null {
 }
 
 /** Where a point on the move box is on screen, in device pixels. */
-function boxPoint(d: Doc, at: { box: Rect; m: Affine }, u: number, v: number): [number, number] {
-  const [x, y] = applyAffine(at.m, at.box.x + u * at.box.w, at.box.y + v * at.box.h);
+function boxPoint(d: Doc, at: { box: Rect; m: Xf }, u: number, v: number): [number, number] {
+  const [x, y] = applyXf(at.m, at.box.x + u * at.box.w, at.box.y + v * at.box.h);
   const view = d.view!;
   return [Math.round(view.x) + x * view.zoom, Math.round(view.y) + y * view.zoom];
 }
 
 /** What a press at (sx, sy) on the move box would do, and the cursor for it. */
-function hitBox(d: Doc, at: { box: Rect; m: Affine }, sx: number, sy: number): { op: XformOp; cursor: string } {
+function hitBox(d: Doc, at: { box: Rect; m: Xf }, sx: number, sy: number): { op: BoxOp; cursor: string } {
   const r = 7 * viewport.dpr;
   const c = boxPoint(d, at, 0.5, 0.5);
   for (const [, hx, hy] of HANDLES) {
@@ -135,6 +135,21 @@ function hitBox(d: Doc, at: { box: Rect; m: Affine }, sx: number, sy: number): {
   }
   const quad = [boxPoint(d, at, 0, 0), boxPoint(d, at, 1, 0), boxPoint(d, at, 1, 1), boxPoint(d, at, 0, 1)];
   return insideQuad(quad, sx, sy) ? { op: { kind: "move" }, cursor: "move" } : { op: { kind: "rotate" }, cursor: "rotate" };
+}
+
+/**
+ * What dragging a handle of the move box does: the option bar's mode, or for one drag Ctrl (distort; with
+ * Shift on a side, skew) or Ctrl+Alt+Shift on a corner (perspective).
+ */
+function xformOp(op: BoxOp, e: { ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): XformOp {
+  if (op.kind !== "scale") return op;
+  const corner = cornerOf(op.hx, op.hy);
+  const side = sideOf(op.hx, op.hy);
+  let mode = app.transformMode;
+  if (e.ctrlKey) mode = corner >= 0 ? (e.altKey && e.shiftKey ? "perspective" : "distort") : e.shiftKey ? "skew" : "distort";
+  if (mode === "scale") return op;
+  if (corner < 0) return mode === "distort" ? { kind: "distort-side", side } : { kind: "skew", side };
+  return mode === "distort" ? { kind: "distort", corner } : mode === "skew" ? { kind: "skew-corner", corner } : { kind: "perspective", corner };
 }
 
 /** The selection mode for a click: Ctrl adds, Alt subtracts; with the right button Ctrl inverts and Alt intersects (Paint.NET). */
@@ -646,12 +661,12 @@ export function Viewport({ doc }: { doc: Doc }) {
         toast({ kind: "warning", title: t("The layer is hidden"), description: t("Show it to move its pixels.") });
         return;
       }
-      const op = secondary ? ({ kind: "rotate" } as const) : hitBox(d, at, sx, sy).op;
+      const op = secondary ? ({ kind: "rotate" } as const) : xformOp(hitBox(d, at, sx, sy).op, e);
       // Ctrl+drag moves a copy, leaving the pixels where they were (Paint.NET).
       const f = floatFor(d, pixels, pixels && e.ctrlKey);
       if (!f) return;
       capture();
-      drag.current = { kind: "xform", op, m0: f.m, box: f.box, start: [ix, iy], float: f };
+      drag.current = { kind: "xform", op, m0: f.xf, box: f.box, start: [ix, iy], float: f };
       return;
     }
 
@@ -888,7 +903,9 @@ export function Viewport({ doc }: { doc: Doc }) {
     if (!g) return;
     if (g.kind === "xform") {
       const now = toImage(d.view, ...local(e));
-      g.float.setTransform(dragTransform(g.op, g.box, g.m0, g.start, now, { shift: e.shiftKey, alt: e.altKey }));
+      const x = dragXf(g.op, g.box, g.m0, g.start, now, { shift: e.shiftKey, alt: e.altKey });
+      // A drag that would cross or dent the box stops where it last made sense.
+      if (x) g.float.setTransform(x);
       return;
     }
     if (g.kind === "pan") {

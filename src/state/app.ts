@@ -8,6 +8,7 @@
 
 import { PLAIN_SHAPE, type BrushShape } from "../engine/dynamics";
 import type { GradientKind, GradientStop } from "../engine/gradient";
+import type { Resample } from "../engine/resample";
 import { useSyncExternalStore } from "react";
 import type { Doc } from "../engine/document";
 import type { SelectMode } from "../engine/selection";
@@ -163,6 +164,8 @@ function load<T extends object>(key: string, fallback: T): T {
 }
 
 /** The crop tool's options. Ratio: "free", "original", or "w:h" (custom: `custom`). */
+export type TransformMode = "scale" | "skew" | "distort" | "perspective";
+
 export interface CropSettings {
   ratio: string;
   custom: [number, number];
@@ -229,6 +232,10 @@ export const app = {
   crop: { ...DEFAULT_CROP, ...savedTools.crop } as CropSettings,
   /** The crop tool draws a line to straighten along (Ctrl does it for one drag). */
   cropStraighten: false,
+  /** What the move box's handles do: scale (and rotate outside), skew, distort or perspective. */
+  transformMode: "scale" as TransformMode,
+  /** How transformed pixels are resampled when put down. */
+  transformResample: (globalThis.localStorage?.getItem("graphiq-studio.transformResample") ?? "bicubic") as Resample,
   /** Quick mask: the selection shows as a red tint and painting edits it. */
   quickMask: false,
   prefs: { ...DEFAULT_PREFS, ...load(PREFS_KEY, DEFAULT_PREFS) },

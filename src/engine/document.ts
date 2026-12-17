@@ -298,6 +298,8 @@ export interface FloatingView {
   readonly layerId: number;
   /** Where they are: [a, b, c, d, e, f], from where they were lifted. */
   readonly m: [number, number, number, number, number, number];
+  /** The same, or with perspective (nine numbers, by rows). */
+  readonly xf: number[];
   tile(idx: number): WebGLTexture | null;
   /** Rechecks whether they can be drawn straight onto the screen. */
   syncDirect(): void;

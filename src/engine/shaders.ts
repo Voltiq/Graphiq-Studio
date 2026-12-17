@@ -377,7 +377,7 @@ void main() {
   o = vec4(mix(u_light, u_dark, k), 1.0);
 }`;
 
-/** A transform: source tile drawn through a 2×3 matrix (image pixels → image pixels) into a target tile. */
+/** A transform: source tile drawn through a 3×3 matrix (image pixels → image pixels, perspective too) into a target tile. */
 export const XFORM_VS = `#version 300 es
 in vec2 a_pos;
 uniform vec4 u_src;      // source tile rect in image pixels
@@ -386,7 +386,9 @@ uniform vec2 u_offset;   // target tile origin
 uniform vec2 u_target;
 out vec2 v_uv;
 void main() {
-  vec2 p = (u_m * vec3(u_src.xy + a_pos * u_src.zw, 1.0)).xy - u_offset;
+  vec3 q = u_m * vec3(u_src.xy + a_pos * u_src.zw, 1.0);
+  vec2 p = q.xy / q.z - u_offset;
   v_uv = a_pos;
-  gl_Position = vec4(p / u_target * 2.0 - 1.0, 0.0, 1.0);
+  // w carried through, so the texture is interpolated along the perspective.
+  gl_Position = vec4((p / u_target * 2.0 - 1.0) * q.z, 0.0, q.z);
 }`;

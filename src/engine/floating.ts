@@ -19,12 +19,14 @@ import { bindTarget, createProgram, createTexture, deleteTexture, type Program }
 import type { Step } from "./history";
 import { clipRect, FULL, intersectRect, kindOf, knowTightBounds, rectMask, Selection, tightBounds, type MaskTile, type Rect } from "./selection";
 import { flushImage, transformTiles, unpremultiply } from "./renderer";
-import { affineGrid, type Resample } from "./resample";
+import { warpGrid, type Resample } from "./resample";
 import { Tile } from "./tile";
-import { applyAffine, compose, IDENTITY, isExact, type Affine } from "./xform";
+import { applyXf, composeXf, glMat3, IDENTITY, invertXf, isAffine, isExact, sameXf, toMat3, type Affine, type Mat3, type Xf } from "./xform";
 
 export { applyAffine, compose, IDENTITY, invertAffine, isExact, type Affine } from "./xform";
-const sameAffine = (a: Affine, b: Affine) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+
+/** Moves whole pixels onto whole pixels: no resampling. */
+const exactXf = (x: Xf) => isAffine(x) && isExact(x);
 
 // ----- Programs -----
 
@@ -33,17 +35,19 @@ const XF_VS = `#version 300 es
 in vec2 a_pos;
 uniform vec2 u_origin;   // the source tile's corner, in image pixels
 uniform float u_size;    // its size
-uniform mat3 u_m;        // image to image
+uniform mat3 u_m;        // image to image (perspective too)
 uniform vec2 u_offset;   // the target tile's corner
 uniform vec2 u_target;
 uniform vec4 u_uv;       // where the tile sits in its texture (offset, scale)
 uniform float u_flip;    // -1 for the screen (y down)
 out vec2 v_uv;
 void main() {
-  vec2 p = (u_m * vec3(u_origin + a_pos * u_size, 1.0)).xy - u_offset;
+  vec3 q = u_m * vec3(u_origin + a_pos * u_size, 1.0);
+  vec2 p = q.xy / q.z - u_offset;
   v_uv = u_uv.xy + a_pos * u_uv.zw;
   vec2 clip = p / u_target * 2.0 - 1.0;
-  gl_Position = vec4(clip.x, clip.y * u_flip, 0.0, 1.0);
+  // w carried through, so the texture is interpolated along the perspective.
+  gl_Position = vec4(clip.x * q.z, clip.y * u_flip * q.z, 0.0, q.z);
 }`;
 
 const XF_FS = `#version 300 es
@@ -114,10 +118,10 @@ function progs() {
 const A = T + 2;
 
 /** Which target tiles each source tile (by key, with its corner in image pixels) lands on through `m`, as target → sources. */
-function targetsOf(doc: Doc, sources: Iterable<[number, { x: number; y: number }]>, m: Affine): Map<number, number[]> {
+function targetsOf(doc: Doc, sources: Iterable<[number, { x: number; y: number }]>, m: Xf): Map<number, number[]> {
   const out = new Map<number, number[]>();
   for (const [idx, r] of sources) {
-    const pts = [applyAffine(m, r.x, r.y), applyAffine(m, r.x + T, r.y), applyAffine(m, r.x, r.y + T), applyAffine(m, r.x + T, r.y + T)];
+    const pts = [applyXf(m, r.x, r.y), applyXf(m, r.x + T, r.y), applyXf(m, r.x, r.y + T), applyXf(m, r.x + T, r.y + T)];
     const xs = pts.map((p) => p[0]);
     const ys = pts.map((p) => p[1]);
     // A pixel of slack: smooth sampling reaches half a pixel past the edge.
@@ -136,9 +140,9 @@ function targetsOf(doc: Doc, sources: Iterable<[number, { x: number; y: number }
   return out;
 }
 
-function uniformsFor(u: Record<string, WebGLUniformLocation>, m: Affine) {
+function uniformsFor(u: Record<string, WebGLUniformLocation>, m: Xf) {
   const { gl } = getGpu();
-  gl.uniformMatrix3fv(u.u_m, false, [m[0], m[1], 0, m[2], m[3], 0, m[4], m[5], 1]);
+  gl.uniformMatrix3fv(u.u_m, false, glMat3(m));
   gl.uniform2f(u.u_target, T, T);
   gl.uniform1f(u.u_size, T);
   gl.uniform1i(u.u_tex, 0);
@@ -146,12 +150,12 @@ function uniformsFor(u: Record<string, WebGLUniformLocation>, m: Affine) {
 }
 
 /** The selection's mask moved through `m`. Null when none of it is left on the canvas. */
-export function transformSelection(doc: Doc, sel: Selection, box: Rect, m: Affine): Selection | null {
-  if (sameAffine(m, IDENTITY)) return sel;
+export function transformSelection(doc: Doc, sel: Selection, box: Rect, m: Xf): Selection | null {
+  if (sameXf(m, IDENTITY)) return sel;
   const g = getGpu();
   const { gl } = g;
   const p = progs().xfMask;
-  const exact = isExact(m);
+  const exact = exactXf(m);
   const sources: number[] = [];
   sel.tiles.forEach((t, i) => t && sources.push(i));
   const out: MaskTile[] = new Array(doc.tileCount).fill(null);
@@ -195,23 +199,23 @@ export function transformSelection(doc: Doc, sel: Selection, box: Rect, m: Affin
   }
   const result = new Selection(out, inside);
   // Its tight box, without reading it back: exact for whole-pixel moves, the box around the turned box otherwise.
-  const tight = isExact(m) ? exactBox(box, m) : inside;
+  const tight = isAffine(m) && exact ? exactBox(box, m) : inside;
   knowTightBounds(result, intersectRect(tight, { x: 0, y: 0, w: doc.width, h: doc.height }));
   return result;
 }
 
 /** Where a whole-pixel transform puts `r`. */
 function exactBox(r: Rect, m: Affine): Rect {
-  const a = applyAffine(m, r.x, r.y);
-  const b = applyAffine(m, r.x + r.w, r.y + r.h);
+  const a = applyXf(m, r.x, r.y);
+  const b = applyXf(m, r.x + r.w, r.y + r.h);
   const x = Math.round(Math.min(a[0], b[0]));
   const y = Math.round(Math.min(a[1], b[1]));
   return { x, y, w: Math.round(Math.max(a[0], b[0])) - x, h: Math.round(Math.max(a[1], b[1])) - y };
 }
 
 /** The axis-aligned box around `r` moved through `m`, grown to whole pixels (plus one for smooth edges). */
-export function boundsOf(r: Rect, m: Affine): Rect {
-  const pts = [applyAffine(m, r.x, r.y), applyAffine(m, r.x + r.w, r.y), applyAffine(m, r.x, r.y + r.h), applyAffine(m, r.x + r.w, r.y + r.h)];
+export function boundsOf(r: Rect, m: Xf): Rect {
+  const pts = [applyXf(m, r.x, r.y), applyXf(m, r.x + r.w, r.y), applyXf(m, r.x, r.y + r.h), applyXf(m, r.x + r.w, r.y + r.h)];
   const x0 = Math.floor(Math.min(...pts.map((q) => q[0]))) - 1;
   const y0 = Math.floor(Math.min(...pts.map((q) => q[1]))) - 1;
   const x1 = Math.ceil(Math.max(...pts.map((q) => q[0]))) + 1;
@@ -222,7 +226,15 @@ export function boundsOf(r: Rect, m: Affine): Rect {
 // ----- Floating -----
 
 export class Floating implements FloatingView {
+  /** The transform while it has no perspective in it (and the last such, while it has). */
   m: Affine = IDENTITY;
+  /** The transform once distorted or put in perspective; null while `m` says it all. */
+  h: Mat3 | null = null;
+
+  /** Where the pixels are now, from where they were lifted: either kind. */
+  get xf(): Xf {
+    return this.h ?? this.m;
+  }
   /** The lifted pixels, by tile, each (T+2)² with its apron, and where it sat; empty when only the selection moves. */
   private src = new Map<number, { tex: WebGLTexture; x: number; y: number }>();
   private targets = new Map<number, number[]>();
@@ -435,7 +447,7 @@ export class Floating implements FloatingView {
   /** Whole-pixel transforms sample the nearest pixel (exact); others blend, and shrinking reads the mipmaps. */
   private setFilter() {
     const { gl } = getGpu();
-    const f = isExact(this.m) ? gl.NEAREST : gl.LINEAR;
+    const f = exactXf(this.xf) ? gl.NEAREST : gl.LINEAR;
     if (f === this.filter) return;
     this.filter = f;
     for (const { tex } of this.src.values()) {
@@ -476,7 +488,6 @@ export class Floating implements FloatingView {
     const z = v.zoom;
     const ox = Math.round(v.x);
     const oy = Math.round(v.y);
-    const m = this.m;
     bindFrame(gl, width, height);
     gl.useProgram(p.program);
     gl.bindVertexArray(g.quad);
@@ -486,7 +497,7 @@ export class Floating implements FloatingView {
     const cw = this.doc.width * z;
     const ch = this.doc.height * z;
     gl.scissor(ox, height - Math.round(oy + ch), Math.round(cw), Math.round(ch));
-    gl.uniformMatrix3fv(p.u.u_m, false, [z * m[0], z * m[1], 0, z * m[2], z * m[3], 0, z * m[4] + ox, z * m[5] + oy, 1]);
+    gl.uniformMatrix3fv(p.u.u_m, false, glMat3(this.xf, z, ox, oy));
     gl.uniform2f(p.u.u_target, width, height);
     gl.uniform2f(p.u.u_offset, 0, 0);
     gl.uniform1f(p.u.u_size, T);
@@ -504,12 +515,15 @@ export class Floating implements FloatingView {
     gl.disable(gl.BLEND);
   }
 
-  /** Moves the floating pixels (and selection) to `m`, from where they were lifted. */
-  setTransform(m: Affine) {
-    if (sameAffine(m, this.m)) return;
+  /** Moves the floating pixels (and selection) to `m`, from where they were lifted: affine or with perspective. */
+  setTransform(m: Xf) {
+    if (sameXf(m, this.xf)) return;
     for (const idx of this.targets.keys()) this.doc.dirty.add(idx);
     this.dropCache();
-    this.m = m;
+    if (isAffine(m)) {
+      this.m = m;
+      this.h = null;
+    } else this.h = m;
     this.targets = targetsOf(this.doc, this.src, m);
     for (const idx of this.targets.keys()) this.doc.dirty.add(idx);
     this.setFilter();
@@ -545,7 +559,7 @@ export class Floating implements FloatingView {
     gl.useProgram(p.program);
     gl.bindVertexArray(g.quad);
     gl.disable(gl.BLEND);
-    uniformsFor(p.u, this.m);
+    uniformsFor(p.u, this.xf);
     gl.uniform4f(p.u.u_uv, 1 / A, 1 / A, T / A, T / A);
     gl.uniform2f(p.u.u_offset, (idx % this.doc.cols) * T, Math.floor(idx / this.doc.cols) * T);
     gl.activeTexture(gl.TEXTURE0);
@@ -563,8 +577,8 @@ export class Floating implements FloatingView {
   /** Puts the pixels down (or the selection), as one history step. */
   put(label: string, icon = "move") {
     const doc = this.doc;
-    const m = this.m;
-    const unchanged = sameAffine(m, IDENTITY);
+    const m = this.xf;
+    const unchanged = sameXf(m, IDENTITY);
     const steps: Step[] = [];
     const layer = this.pixels ? doc.layer(this.layerId) : null;
     if (this.pixels && (!layer || (unchanged && !this.pasted))) {
@@ -579,7 +593,7 @@ export class Floating implements FloatingView {
       this.hole = null;
       const changes = new Map<number, Tile | null>();
       // Turned or scaled, they're resampled properly now (the screen showed a quick blend).
-      const fine = isExact(m) ? null : this.resampled();
+      const fine = exactXf(m) ? null : this.resampled();
       for (const idx of this.targets.keys()) {
         const top = fine ? (fine[idx]?.tex() ?? null) : this.render(idx);
         if (!top) continue;
@@ -635,7 +649,9 @@ export class Floating implements FloatingView {
     const byCell = new Map<number, WebGLTexture>();
     for (const s of this.src.values()) byCell.set(Math.round((s.y - oy) / T) * cols + Math.round((s.x - ox) / T), s.tex);
     const grid = { cols, rows: Math.round((ey - oy) / T), skip: 1, at: (c: number, r: number) => byCell.get(r * cols + c) ?? null };
-    return affineGrid(grid, ex - ox, ey - oy, compose(this.m, [1, 0, 0, 1, ox, oy]), doc.width, doc.height, this.resample);
+    // From the document's pixels back to the grid's: undo the transform, then the grid's corner.
+    const inv = toMat3(composeXf([1, 0, 0, 1, -ox, -oy], invertXf(this.xf)));
+    return warpGrid(grid, ex - ox, ey - oy, inv, doc.width, doc.height, this.resample);
   }
 
   /** Back where they came from, with nothing in the history. */

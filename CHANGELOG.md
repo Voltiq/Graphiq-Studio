@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.7.3 — 2026-12-17
+
+Free transform.
+
+### Added
+- **Free transform** (Ctrl+T, Edit menu): picks the Move selected pixels tool and lifts what's selected,
+  or the whole layer, with its handles out.
+- **Handle modes** for the move tools, chosen in the option bar:
+  - **Scale:** handles scale, and dragging outside the box turns it.
+  - **Skew:** handles slide along the sides.
+  - **Distort:** handles go anywhere.
+  - **Perspective:** a corner and its neighbour move apart or together.
+- **Modifiers for a single drag:**
+  - Ctrl+drag a handle: distort.
+  - Ctrl+Shift+drag a side: skew.
+  - Ctrl+Alt+Shift+drag a corner: perspective.
+
+  Shift still keeps the ratio or steps the turn by 15°, and Alt scales from the centre. A drag that
+  would cross or dent the box stops where it last made sense.
+- **Numeric entry** in the option bar while something is lifted: centre X and Y, width and height
+  (%), angle and skew. Type a value and Tab to see it.
+- **Resampling** for putting transformed pixels down: Bicubic, Lanczos, Bilinear, Nearest neighbour
+  or Best quality. The choice is remembered.
+
+### Changed
+- The floating pixels, the selection outline and its moved mask all follow perspective transforms. The
+  preview is drawn perspective-correct on the GPU, and the pixels are put down through the resampler.
+
 ## 0.7.2 — 2026-12-17
 
 Perspective crop.

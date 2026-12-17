@@ -23,6 +23,7 @@ import { bindTarget, createTexture, deleteTexture } from "./gl";
 import { drawSelection, FULL, maskFromShape, type MaskTile, type Selection } from "./selection";
 import { isEmptyPath, pathBounds, toPath2D, type VectorPath } from "./paths";
 import { Tile } from "./tile";
+import { applyXf, glMat3, type Xf } from "./xform";
 
 const freeComp: WebGLTexture[] = [];
 
@@ -857,7 +858,7 @@ function drawScene(doc: Doc, o: DrawOptions) {
   }
   gl.disable(gl.BLEND);
   doc.floating?.drawOnScreen(o.width, o.height);
-  if (doc.selection || o.quickMask) drawSelection(doc, doc.selection, o.width, o.height, o.dpr, o.antsPhase ?? 0, !!o.quickMask, doc.floating?.m);
+  if (doc.selection || o.quickMask) drawSelection(doc, doc.selection, o.width, o.height, o.dpr, o.antsPhase ?? 0, !!o.quickMask, doc.floating?.xf as Xf | undefined);
 }
 
 // ----- Brush -----
@@ -1326,17 +1327,14 @@ export function thumbnail(doc: Doc, layer: Layer | null, maxW: number, maxH: num
 
 // ----- Transforms -----
 
-/** A 2D affine transform as a column-major 3×3 matrix for GLSL. */
-export type Affine = [number, number, number, number, number, number];
-
-const apply = (m: Affine, x: number, y: number): [number, number] => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+export type { Affine } from "./xform";
 
 /**
  * The tiles of `layer` moved through `m` (image pixels to image pixels) onto a
  * grid of `cols` × `rows`, sampled with nearest neighbour: exact for flips and
  * quarter turns. Tiles that end up empty are left out.
  */
-export function transformTiles(doc: Doc, layer: Layer, m: Affine, cols: number, rows: number): (Tile | null)[] {
+export function transformTiles(doc: Doc, layer: Layer, m: Xf, cols: number, rows: number): (Tile | null)[] {
   const g = getGpu();
   const { gl } = g;
   const out: (Tile | null)[] = new Array(cols * rows).fill(null);
@@ -1344,7 +1342,7 @@ export function transformTiles(doc: Doc, layer: Layer, m: Affine, cols: number, 
   layer.tiles.forEach((t, idx) => {
     if (!t) return;
     const r = doc.tileRect(idx);
-    const pts = [apply(m, r.x, r.y), apply(m, r.x + T, r.y), apply(m, r.x, r.y + T), apply(m, r.x + T, r.y + T)];
+    const pts = [applyXf(m, r.x, r.y), applyXf(m, r.x + T, r.y), applyXf(m, r.x, r.y + T), applyXf(m, r.x + T, r.y + T)];
     const xs = pts.map((p) => p[0]);
     const ys = pts.map((p) => p[1]);
     const c0 = Math.max(0, Math.floor(Math.min(...xs) / T));
@@ -1365,7 +1363,7 @@ export function transformTiles(doc: Doc, layer: Layer, m: Affine, cols: number, 
   gl.uniform1i(u.u_tex, 0);
   gl.uniform1f(u.u_alpha, 1);
   gl.uniform2f(u.u_target, T, T);
-  gl.uniformMatrix3fv(u.u_m, false, [m[0], m[1], 0, m[2], m[3], 0, m[4], m[5], 1]);
+  gl.uniformMatrix3fv(u.u_m, false, glMat3(m));
   gl.activeTexture(gl.TEXTURE0);
   for (const [d, list] of sources) {
     const tex = blankTile();
