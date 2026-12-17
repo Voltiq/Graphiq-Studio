@@ -17,6 +17,10 @@ export type Dialog =
   | { kind: "gradient" }
   | { kind: "refine"; docId: number; op: import("../engine/refine").RefineOp }
   | { kind: "color-range"; docId: number }
+  | { kind: "image-size"; docId: number }
+  | { kind: "canvas-size"; docId: number }
+  | { kind: "rotate-image"; docId: number }
+  | { kind: "rotate-zoom"; docId: number }
   | { kind: "adjust"; docId: number; id: import("../engine/adjust").AdjustId }
   /** `live`: changing a layer's live filter. */
   | { kind: "filter"; docId: number; id: import("../engine/filter").FilterId; live?: { layerId: number; index: number } };

@@ -21,6 +21,7 @@ import { FILTER, FILTERS } from "../engine/filters";
 import { EFFECTS_MENU, filterPrefs, lastFilter, liveFilterCommands, repeatFilter, runFilter } from "./filter";
 import { swapColors } from "../components/ColorPicker";
 import { canStyle, styleCommands } from "./style";
+import { resizeCommands } from "./resize";
 import { EFFECT_ICONS, EFFECT_KINDS, EFFECT_NAMES } from "../engine/effects";
 
 export interface Command {
@@ -179,6 +180,9 @@ function commandList(): Command[] {
 
     // Image
     { id: "image.crop", label: t("Crop to selection"), icon: "crop", keys: ["Ctrl+Shift+X"], enabled: hasSelection, run: sel.crop },
+    { id: "image.size", label: t("Image size…"), icon: "scaling", keys: ["Ctrl+R"], enabled: hasDoc, run: resizeCommands.imageSize },
+    { id: "image.canvasSize", label: t("Canvas size…"), icon: "frame", keys: ["Ctrl+Shift+R"], enabled: hasDoc, run: resizeCommands.canvasSize },
+    { id: "image.rotate", label: t("Rotate…"), icon: "rotate-cw-square", enabled: hasDoc, run: resizeCommands.rotate },
     { id: "image.flatten", label: t("Flatten"), icon: "layers", keys: ["Ctrl+Shift+F"], enabled: hasDoc, run: layerCommands.flatten },
     { id: "image.rotateCw", label: t("Rotate 90° clockwise"), icon: "rotate-cw", keys: ["Ctrl+H"], enabled: hasDoc, run: imageCommands.rotateCw },
     { id: "image.rotateCcw", label: t("Rotate 90° counter-clockwise"), icon: "rotate-ccw", keys: ["Ctrl+G"], enabled: hasDoc, run: imageCommands.rotateCcw },
@@ -209,6 +213,7 @@ function commandList(): Command[] {
     { id: "layer.mergeDown", label: t("Merge layer down / merge group"), icon: "merge", keys: ["Ctrl+M"], enabled: hasLayerBelow, run: layerCommands.mergeDown },
     { id: "layer.toggle", label: t("Show or hide layer"), icon: "eye", keys: ["Ctrl+,"], enabled: hasDoc, run: layerCommands.toggleVisible },
     { id: "layer.flipH", label: t("Flip layer horizontal"), icon: "flip-horizontal-2", enabled: hasDoc, run: layerCommands.flipH },
+    { id: "layer.rotateZoom", label: t("Rotate / zoom layer…"), icon: "rotate-cw-square", keys: ["Ctrl+Shift+Z"], enabled: hasDoc, run: resizeCommands.rotateZoom },
     { id: "layer.flipV", label: t("Flip layer vertical"), icon: "flip-vertical-2", enabled: hasDoc, run: layerCommands.flipV },
     { id: "layer.up", label: t("Move layer up"), icon: "arrow-up", keys: ["Alt+Shift+PageUp"], enabled: hasDoc, run: layerCommands.moveUp },
     { id: "layer.down", label: t("Move layer down"), icon: "arrow-down", keys: ["Alt+Shift+PageDown"], enabled: hasDoc, run: layerCommands.moveDown },
@@ -324,7 +329,7 @@ export const MENUS: { id: string; label: string; items: MenuEntry[] }[] = [
     items: ["select.all", "select.none", "select.invert", "select.reselect", "-", "path.toSelection", "-", "select.quickMask", "select.colorRange", "-", "select.feather", "select.smooth", "select.expand", "select.contract", "select.border"],
   },
   { id: "view", label: "View", items: ["view.zoomIn", "view.zoomOut", "view.fit", "view.actual", "view.zoomSelection", "-", "view.nextTab", "view.prevTab"] },
-  { id: "image", label: "Image", items: ["image.crop", "-", "image.rotateCw", "image.rotateCcw", "image.rotate180", "-", "image.flipH", "image.flipV", "-", "image.flatten"] },
+  { id: "image", label: "Image", items: ["image.crop", "image.size", "image.canvasSize", "-", "image.rotateCw", "image.rotateCcw", "image.rotate180", "image.rotate", "-", "image.flipH", "image.flipV", "-", "image.flatten"] },
   {
     id: "adjustments",
     label: "Adjustments",
@@ -339,7 +344,7 @@ export const MENUS: { id: string; label: string; items: MenuEntry[] }[] = [
   {
     id: "layers",
     label: "Layers",
-    items: ["layer.new", "layer.duplicate", "layer.delete", "layer.mergeDown", "-", "layer.newGroup", "layer.group", "layer.ungroup", "-", { label: "New fill layer", icon: "paint-bucket", items: ["layer.fill.solid", "layer.fill.gradient", "layer.fill.pattern"] }, { label: "New adjustment layer", icon: "contrast", items: ADJUST_MENU.map((id) => (id === "-" ? "-" : `layer.adjust.${id}`)) }, "layer.clip", "layer.rasterize", { label: "Layer style", icon: "sparkles", items: ["style.open", "-", ...EFFECT_KINDS.map((k) => `style.${k}`), "-", "style.toggle", "style.copy", "style.paste", "style.clear"] }, { label: "Layer mask", icon: "square-dashed", items: ["mask.add", "mask.addHide", "-", "mask.edit", "mask.view", "-", "mask.toggle", "mask.invert", "mask.link", "-", "mask.apply", "mask.delete"] }, { label: "Vector mask", icon: "pen-tool", items: ["mask.addVector", "mask.toggleVector", "mask.deleteVector"] }, "-", "layer.toggle", "layer.flipH", "layer.flipV", "-", "layer.up", "layer.down", "-", "layer.properties"],
+    items: ["layer.new", "layer.duplicate", "layer.delete", "layer.mergeDown", "-", "layer.newGroup", "layer.group", "layer.ungroup", "-", { label: "New fill layer", icon: "paint-bucket", items: ["layer.fill.solid", "layer.fill.gradient", "layer.fill.pattern"] }, { label: "New adjustment layer", icon: "contrast", items: ADJUST_MENU.map((id) => (id === "-" ? "-" : `layer.adjust.${id}`)) }, "layer.clip", "layer.rasterize", { label: "Layer style", icon: "sparkles", items: ["style.open", "-", ...EFFECT_KINDS.map((k) => `style.${k}`), "-", "style.toggle", "style.copy", "style.paste", "style.clear"] }, { label: "Layer mask", icon: "square-dashed", items: ["mask.add", "mask.addHide", "-", "mask.edit", "mask.view", "-", "mask.toggle", "mask.invert", "mask.link", "-", "mask.apply", "mask.delete"] }, { label: "Vector mask", icon: "pen-tool", items: ["mask.addVector", "mask.toggleVector", "mask.deleteVector"] }, "-", "layer.toggle", "layer.flipH", "layer.flipV", "layer.rotateZoom", "-", "layer.up", "layer.down", "-", "layer.properties"],
   },
   { id: "help", label: "Help", items: ["help.shortcuts", "help.updates", "-", "help.about"] },
 ];

@@ -19,8 +19,9 @@ import { bindTarget, createProgram, createTexture, deleteTexture, type Program }
 import type { Step } from "./history";
 import { clipRect, FULL, intersectRect, kindOf, knowTightBounds, rectMask, Selection, tightBounds, type MaskTile, type Rect } from "./selection";
 import { flushImage, transformTiles, unpremultiply } from "./renderer";
+import { affineGrid, type Resample } from "./resample";
 import { Tile } from "./tile";
-import { applyAffine, IDENTITY, isExact, type Affine } from "./xform";
+import { applyAffine, compose, IDENTITY, isExact, type Affine } from "./xform";
 
 export { applyAffine, compose, IDENTITY, invertAffine, isExact, type Affine } from "./xform";
 const sameAffine = (a: Affine, b: Affine) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
@@ -577,11 +578,14 @@ export class Floating implements FloatingView {
       if (this.hole) steps.push(this.hole);
       this.hole = null;
       const changes = new Map<number, Tile | null>();
+      // Turned or scaled, they're resampled properly now (the screen showed a quick blend).
+      const fine = isExact(m) ? null : this.resampled();
       for (const idx of this.targets.keys()) {
-        const top = this.render(idx);
+        const top = fine ? (fine[idx]?.tex() ?? null) : this.render(idx);
         if (!top) continue;
         changes.set(idx, new Tile(overTile(layer.tiles[idx]?.tex() ?? null, top)));
       }
+      fine?.forEach((t) => t?.release());
       steps.push(tilesStep(doc, layer, changes, label, icon));
       // A whole layer takes its linked mask along (selected pixels leave it where it is).
       const mask = layer.mask;
@@ -609,6 +613,29 @@ export class Floating implements FloatingView {
     }
     this.finish();
     if (steps.length) commit(doc, steps.length === 1 ? { ...steps[0], label, icon } : combine(label, icon, steps));
+  }
+
+  /** How the pixels are resampled when put down turned or scaled. */
+  resample: Resample = "bicubic";
+
+  /** The pixels put through the transform with the resampler, as the document's tiles. */
+  private resampled(): (Tile | null)[] {
+    const doc = this.doc;
+    let ox = Infinity;
+    let oy = Infinity;
+    let ex = -Infinity;
+    let ey = -Infinity;
+    for (const s of this.src.values()) {
+      ox = Math.min(ox, s.x);
+      oy = Math.min(oy, s.y);
+      ex = Math.max(ex, s.x + T);
+      ey = Math.max(ey, s.y + T);
+    }
+    const cols = Math.round((ex - ox) / T);
+    const byCell = new Map<number, WebGLTexture>();
+    for (const s of this.src.values()) byCell.set(Math.round((s.y - oy) / T) * cols + Math.round((s.x - ox) / T), s.tex);
+    const grid = { cols, rows: Math.round((ey - oy) / T), skip: 1, at: (c: number, r: number) => byCell.get(r * cols + c) ?? null };
+    return affineGrid(grid, ex - ox, ey - oy, compose(this.m, [1, 0, 0, 1, ox, oy]), doc.width, doc.height, this.resample);
   }
 
   /** Back where they came from, with nothing in the history. */

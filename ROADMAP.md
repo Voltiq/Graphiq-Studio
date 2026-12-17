@@ -297,8 +297,13 @@ group costs no more than hiding a layer (one frame of about 0.05 s, the histogra
 - [ ] Free transform, scale, rotate, skew, distort, perspective; numeric entry; `Shift` / `Alt` modifiers;
       bicubic and Lanczos resampling
 - [ ] Warp (mesh and presets), Puppet-free liquify: push, twirl, pucker, bloat, reconstruct, freeze mask
-- [ ] Image size (`Ctrl+R`) and canvas size (`Ctrl+Shift+R`) with anchor; rotate 90° (`Ctrl+H`, `Ctrl+G`),
+- [x] Image size (`Ctrl+R`) and canvas size (`Ctrl+Shift+R`) with anchor; rotate 90° (`Ctrl+H`, `Ctrl+G`),
       180°, arbitrary; flip horizontal / vertical (image and layer); layer rotate / zoom (`Ctrl+Shift+Z`)
+
+**Measured for v0.7.0** (8000 × 6000, test build, real input): Image size to 50 % (Best quality) takes one
+frame of 0.52 s; Canvas size to 9000 wide, 0.21 s; Rotate 30° with the canvas grown to 9928 × 9196, 0.57 s.
+Dragging Rotate / zoom's angle keeps frames at 7 ms (p95 7, slowest 8); OK resamples the layer in 0.55 s.
+Every other frame stays at 7 ms.
 
 ## v0.8 — Files
 - [ ] Native project format `.graphiq`: layers, masks, adjustment layers, history snapshots, guides; one

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.7.0 — 2026-12-17
+
+Image size, canvas size and rotating by any angle.
+
+### Added
+- **Image size** (`Ctrl+R`, Image menu): by percentage or to a size in pixels, in proportion or not.
+  Every layer and mask is resampled, and paths scale with the image.
+- **Resampling**: Best quality (Lanczos when shrinking, bicubic when enlarging), Bicubic, Lanczos, Bilinear
+  or Nearest neighbour. Shrinking reads every pixel it covers, so fine detail doesn't break up into
+  jagged patterns. The method you pick is kept for next time.
+- **Canvas size** (`Ctrl+Shift+R`): a new width and height, with an anchor for where the image sits.
+  As in Paint.NET, new area on the bottom layer takes the secondary colour (or the primary, or stays
+  transparent). One undo step.
+- **Rotate…** (Image menu): any angle, clockwise. By default the canvas grows to fit the turned image;
+  the corners left over are transparent.
+- **Rotate / zoom layer** (`Ctrl+Shift+Z`, Layers menu): turns, zooms and pans the active layer (or what's
+  selected on it), shown on the canvas as you change it.
+
+### Changed
+- Pixels put down turned or scaled with the Move tool (and pasted pixels) are now resampled with
+  bicubic when you put them down, so they come out sharper.
+
 ## 0.6.6 — 2026-12-17
 
 The edit stack. This completes non-destructive editing (v0.6).

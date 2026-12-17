@@ -60,6 +60,21 @@ export class History {
     while (this.index < count) this.redo();
   }
 
+  /** Makes the last `n` steps one (they must be the last applied), named `label`. */
+  joinLast(n: number, label: string, icon: string) {
+    if (n < 2 || this.index !== this.steps.length || n > this.steps.length) return;
+    const parts = this.steps.splice(this.steps.length - n);
+    this.steps.push({
+      label,
+      icon,
+      undo: () => [...parts].reverse().forEach((s) => s.undo()),
+      redo: () => parts.forEach((s) => s.redo()),
+      dispose: (applied) => parts.forEach((s) => s.dispose(applied)),
+    });
+    this.index = this.steps.length;
+    this.rev++;
+  }
+
   clear() {
     this.steps.forEach((s, i) => s.dispose(i < this.index));
     this.steps = [];

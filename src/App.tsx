@@ -1,5 +1,6 @@
 import { RefineDialog } from "./components/RefineDialog";
 import { ColorRangeDialog } from "./components/ColorRangeDialog";
+import { CanvasSizeDialog, ImageSizeDialog, RotateImageDialog, RotateZoomDialog } from "./components/ResizeDialogs";
 import { GradientEditor } from "./components/GradientEditor";
 import { CurvesDialog } from "./components/CurvesDialog";
 import { LevelsDialog } from "./components/LevelsDialog";
@@ -358,6 +359,18 @@ function DialogHost() {
         break;
       case "color-range":
         body = doc ? <ColorRangeDialog doc={doc} /> : null;
+        break;
+      case "image-size":
+        body = doc ? <ImageSizeDialog doc={doc} /> : null;
+        break;
+      case "canvas-size":
+        body = doc ? <CanvasSizeDialog doc={doc} /> : null;
+        break;
+      case "rotate-image":
+        body = doc ? <RotateImageDialog doc={doc} /> : null;
+        break;
+      case "rotate-zoom":
+        body = doc?.active ? <RotateZoomDialog doc={doc} /> : null;
         break;
       case "refine":
         body = doc?.selection ? <RefineDialog doc={doc} op={dialog.op} /> : null;

@@ -3553,3 +3553,44 @@ button {
   font-weight: var(--font-weight-semibold);
   cursor: pointer;
 }
+
+/* Image size, canvas size, rotate: the anchor grid places the image on its new canvas. */
+.resize-dialog .modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-200);
+}
+.resize-summary {
+  margin: 0;
+}
+.anchor-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 2.25rem);
+  gap: 3px;
+}
+.anchor-cell {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--text-3);
+  cursor: pointer;
+  transition:
+    background var(--duration-xshort) var(--ease),
+    color var(--duration-xshort) var(--ease);
+}
+.anchor-cell:hover {
+  background: var(--wash-2);
+  color: var(--text-1);
+}
+.anchor-cell.is-on {
+  background: var(--accent-fill);
+  color: #fff;
+}
+.anchor-cell:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
