@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.1 — 2026-12-17
+
+The crop tool.
+
+### Added
+- **Crop tool**, in the Move tools' slot on the rail. It has no key of its own: C stays Paint.NET's
+  colour switch.
+  - **The box:** starts as the whole image (or round the selection). Drag a handle to size it; Shift
+    keeps its shape and Alt sizes it about the centre. Drag inside to move it, or, while the box is
+    untouched, to draw a new one. Drag outside it to turn it (Shift: 15° steps).
+  - **Crop and Reset:** Enter, a double-click in the box, or **Crop** in the option bar crops. Esc puts
+    the box back.
+  - **Ratios:** Free, Original, 1:1, 4:3, 3:2, 16:9, 5:4, 7:5 or your own, with a button to turn the
+    ratio portrait.
+  - **Guides:** rule of thirds, golden ratio, a grid or diagonals.
+  - **Numeric entry:** the box's width, height and angle can be typed in the option bar.
+  - **Straighten:** switch it on in the option bar, or hold Ctrl, and draw along something that should
+    be level or upright. The box turns to match.
+  - **No empty corners:** turning a box that lies inside the image shrinks it to stay inside. A box that
+    reaches past the image's edge crops to transparent pixels there.
+  - **Resampling:** a turned crop is resampled (with the method last picked for Image size or Rotate).
+    An upright one moves whole pixels.
+
 ## 0.7.0 — 2026-12-17
 
 Image size, canvas size and rotating by any angle.

@@ -300,6 +300,10 @@ group costs no more than hiding a layer (one frame of about 0.05 s, the histogra
 - [x] Image size (`Ctrl+R`) and canvas size (`Ctrl+Shift+R`) with anchor; rotate 90° (`Ctrl+H`, `Ctrl+G`),
       180°, arbitrary; flip horizontal / vertical (image and layer); layer rotate / zoom (`Ctrl+Shift+Z`)
 
+**Measured for v0.7.1** (8000 × 6000, test build, real input): dragging the crop box's handle keeps frames at
+7 ms (median; p95 9, slowest 13), and turning it 7 ms (p95 9, slowest 10). Cropping turned (bicubic) takes one
+frame of 0.26 s; cropping upright to a square, 0.23 s.
+
 **Measured for v0.7.0** (8000 × 6000, test build, real input): Image size to 50 % (Best quality) takes one
 frame of 0.52 s; Canvas size to 9000 wide, 0.21 s; Rotate 30° with the canvas grown to 9928 × 9196, 0.57 s.
 Dragging Rotate / zoom's angle keeps frames at 7 ms (p95 7, slowest 8); OK resamples the layer in 0.55 s.

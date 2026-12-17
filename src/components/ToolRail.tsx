@@ -13,7 +13,7 @@ import { Menu, type MenuRequest } from "./ui/Menu";
  * and a slot with more than one opens a flyout of the rest (right click, a long press, or its corner).
  */
 const GROUPS: ToolId[][][] = [
-  [["move-pixels", "move-selection"]],
+  [["move-pixels", "move-selection"], ["crop"]],
   [["select-rect", "select-ellipse"], ["select-lasso"], ["magic-wand"]],
   [["brush", "pencil"], ["eraser"], ["paint-bucket", "gradient"]],
   [["clone"], ["spot-heal", "heal", "patch", "red-eye"], ["recolor"], ["dodge", "burn", "sponge"], ["smudge", "blur-brush", "sharpen-brush"]],
@@ -52,7 +52,7 @@ function Slot({ tools, onFlyout }: { tools: ToolId[]; onFlyout: (tools: ToolId[]
       aria-label={t(tool.label)}
       aria-haspopup={many ? "menu" : undefined}
       data-tooltip={t(tool.label)}
-      data-tooltip-kbd={tool.key}
+      data-tooltip-kbd={tool.key || undefined}
       onClick={() => {
         if (hold.current === -1) return void (hold.current = 0);
         app.tool = tool.id;

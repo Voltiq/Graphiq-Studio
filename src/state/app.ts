@@ -12,7 +12,7 @@ import { useSyncExternalStore } from "react";
 import type { Doc } from "../engine/document";
 import type { SelectMode } from "../engine/selection";
 
-export type ToolId = "move-pixels" | "move-selection" | "select-rect" | "select-lasso" | "select-ellipse" | "magic-wand" | "brush" | "pencil" | "eraser" | "paint-bucket" | "gradient" | "clone" | "spot-heal" | "heal" | "patch" | "red-eye" | "recolor" | "dodge" | "burn" | "sponge" | "smudge" | "blur-brush" | "sharpen-brush" | "text" | "shape" | "line" | "pen" | "picker" | "pan" | "zoom";
+export type ToolId = "move-pixels" | "move-selection" | "crop" | "select-rect" | "select-lasso" | "select-ellipse" | "magic-wand" | "brush" | "pencil" | "eraser" | "paint-bucket" | "gradient" | "clone" | "spot-heal" | "heal" | "patch" | "red-eye" | "recolor" | "dodge" | "burn" | "sponge" | "smudge" | "blur-brush" | "sharpen-brush" | "text" | "shape" | "line" | "pen" | "picker" | "pan" | "zoom";
 
 export const SELECT_TOOLS: ToolId[] = ["select-rect", "select-lasso", "select-ellipse", "magic-wand"];
 export const isSelectTool = (tool: ToolId) => SELECT_TOOLS.includes(tool);
@@ -162,6 +162,16 @@ function load<T extends object>(key: string, fallback: T): T {
   return fallback;
 }
 
+/** The crop tool's options. Ratio: "free", "original", or "w:h" (custom: `custom`). */
+export interface CropSettings {
+  ratio: string;
+  custom: [number, number];
+  /** Taller than wide: the ratio turned. */
+  portrait: boolean;
+  overlay: "thirds" | "golden" | "grid" | "diagonal" | "none";
+}
+export const DEFAULT_CROP: CropSettings = { ratio: "free", custom: [4, 3], portrait: false, overlay: "thirds" };
+
 const savedTools = load(TOOLS_KEY, {
   brush: DEFAULT_BRUSH,
   eraser: { ...DEFAULT_BRUSH, hardness: 0.6, size: 40 },
@@ -184,6 +194,7 @@ const savedTools = load(TOOLS_KEY, {
   smudge: { ...DEFAULT_RETOUCH, size: 40, opacity: 0.5 },
   blurBrush: { ...DEFAULT_RETOUCH, opacity: 0.5 },
   sharpenBrush: { ...DEFAULT_RETOUCH, opacity: 0.5 },
+  crop: DEFAULT_CROP,
 });
 
 export const app = {
@@ -215,6 +226,9 @@ export const app = {
   smudge: { ...DEFAULT_RETOUCH, ...savedTools.smudge } as RetouchSettings,
   blurBrush: { ...DEFAULT_RETOUCH, ...savedTools.blurBrush } as RetouchSettings,
   sharpenBrush: { ...DEFAULT_RETOUCH, ...savedTools.sharpenBrush } as RetouchSettings,
+  crop: { ...DEFAULT_CROP, ...savedTools.crop } as CropSettings,
+  /** The crop tool draws a line to straighten along (Ctrl does it for one drag). */
+  cropStraighten: false,
   /** Quick mask: the selection shows as a red tint and painting edits it. */
   quickMask: false,
   prefs: { ...DEFAULT_PREFS, ...load(PREFS_KEY, DEFAULT_PREFS) },
@@ -258,6 +272,7 @@ function persist() {
         smudge: app.smudge,
         blurBrush: app.blurBrush,
         sharpenBrush: app.sharpenBrush,
+        crop: app.crop,
       }),
     );
   } catch {

@@ -12,6 +12,8 @@ import { applyAffine, Floating, type Affine } from "../engine/floating";
 import { IDENTITY } from "../engine/xform";
 import type { Rect } from "../engine/selection";
 import { dragTransform, floatFor, HANDLES, insideQuad, moveBox, nudge, type XformOp } from "../state/transform";
+import { commitCrop, cropCursor, cropDown, cropHit, cropMove, cropSession, cropUp, type CropDrag } from "../state/crop";
+import { CropOverlay } from "./CropOverlay";
 import { pointer } from "../state/pointer";
 import { selectCommands, selectEllipse, selectLasso, selectRect, selectWand } from "../state/select";
 import type { SelectMode } from "../engine/selection";
@@ -49,7 +51,8 @@ type Drag =
   | { kind: "shape-draw"; s: ShapeSession; x0: number; y0: number }
   | { kind: "shape-edit"; s: ShapeSession; op: XformOp; box: Rect; start: [number, number] }
   | { kind: "line-end"; s: ShapeSession; end: 0 | 1 }
-  | { kind: "pen"; p: PenDrag };
+  | { kind: "pen"; p: PenDrag }
+  | { kind: "crop"; c: CropDrag };
 
 const penMods = (e: { shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean }) => ({ shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey });
 
@@ -605,6 +608,18 @@ export function Viewport({ doc }: { doc: Doc }) {
     if (e.button !== 0 && e.button !== 2) return;
     const secondary = e.button === 2;
 
+    if (tool === "crop") {
+      if (secondary) return;
+      // A double-click inside the box crops.
+      const s = cropSession(d);
+      if (s && e.detail >= 2 && cropHit(s.box, ix, iy, 0).kind === "move" && !s.fresh) return commitCrop(d);
+      const c = cropDown(d, ix, iy, (7 * viewport.dpr) / d.view.zoom, app.cropStraighten || e.ctrlKey);
+      if (!c) return;
+      capture();
+      drag.current = { kind: "crop", c };
+      return;
+    }
+
     if (isMoveTool(tool)) {
       const pixels = tool === "move-pixels";
       const at = moveBox(d, pixels);
@@ -819,6 +834,15 @@ export function Viewport({ doc }: { doc: Doc }) {
       const at = moveBox(d, app.tool === "move-pixels");
       host.current!.dataset.xf = at ? hitBox(d, at, ...local(e)).cursor : "";
     }
+    if (!g && app.tool === "crop") {
+      const s = cropSession(d);
+      const [ix, iy] = toImage(d.view, ...local(e));
+      host.current!.dataset.xf = s && !(app.cropStraighten || e.ctrlKey) ? cropCursor(cropHit(s.box, ix, iy, (7 * viewport.dpr) / d.view.zoom), s.box.angle) : "";
+    }
+    if (g?.kind === "crop") {
+      cropMove(d, g.c, ...toImage(d.view, ...local(e)), { shift: e.shiftKey, alt: e.altKey });
+      return;
+    }
     if (!g && (app.tool === "shape" || app.tool === "line")) {
       const [sx, sy] = local(e);
       const at = shapeBox(d);
@@ -926,6 +950,8 @@ export function Viewport({ doc }: { doc: Doc }) {
     if (!g || !d) return;
     if (g.kind === "xform") {
       changed();
+    } else if (g.kind === "crop") {
+      cropUp(d, g.c);
     } else if (g.kind === "gradient") {
       g.g.end();
       drawGradientLine(d);
@@ -1118,6 +1144,7 @@ export function Viewport({ doc }: { doc: Doc }) {
         <circle r="4" />
       </svg>
       <TextEditor />
+      <CropOverlay doc={doc} />
       <svg ref={pathSvg} className="path-overlay" aria-hidden="true">
         <path className="path-under" />
         <path className="path-line" />
