@@ -38,7 +38,8 @@ import {
 import { forgetSelection } from "./select";
 import { Floating } from "../engine/floating";
 import { blankDoc, decode, docFromImage, encode, FORMAT_INFO, type ExportFormat } from "../engine/io";
-import { fillMask, freeCompTexture, mergeTiles, pruneVectorMasks, transformTiles, type Affine } from "../engine/renderer";
+import { fillMask, filteredTiles, freeCompTexture, mergeTiles, pruneVectorMasks, transformTiles, type Affine } from "../engine/renderer";
+import { dropLiveFilters, liveFilterTiles } from "../engine/livefilters";
 import { ADJUST, adjustTiles, defaults, type AdjustId } from "../engine/adjust";
 import { colourContext } from "./adjust";
 import type { FillKind, FillSpec } from "../engine/fills";
@@ -128,6 +129,7 @@ export async function closeDoc(doc: Doc): Promise<boolean> {
   app.docs.splice(i, 1);
   forgetSelection(doc);
   pruneVectorMasks(doc, true);
+  dropLiveFilters(doc);
   doc.dispose(freeCompTexture);
   if (app.activeDocId === doc.id) app.activeDocId = app.docs[Math.min(i, app.docs.length - 1)]?.id ?? null;
   changed();
@@ -231,6 +233,7 @@ export function afterEdit() {
     d.tilesInUse(inUse);
     pruneVectorMasks(d);
   }
+  liveFilterTiles(inUse);
   enforceBudget(app.prefs.gpuTileBudget, inUse);
 }
 
@@ -367,13 +370,18 @@ export const layerCommands = {
   /** Turns a fill, text or shape layer into plain pixels (its masks stay). */
   rasterize: () =>
     withDoc((doc, layer) => {
-      if (!layer.fill && !layer.text && !layer.shape) return void toast({ kind: "info", title: t("Nothing to rasterize"), description: t("Fill, text and shape layers can be rasterized.") });
+      const live = !!layer.filters?.length;
+      if (!layer.fill && !layer.text && !layer.shape && !live)
+        return void toast({ kind: "info", title: t("Nothing to rasterize"), description: t("Fill, text and shape layers, and layers with live filters, can be rasterized.") });
       if (!canChange(doc, layer, "all")) return;
       const plain: Layer = { ...layer, mask: undefined, vmask: undefined, clip: false };
-      const tiles = layer.fill ? mergeTiles(doc, [plain], true) : layer.tiles.map((t) => t?.retain() ?? null);
-      const flat: Layer = { ...cloneLayer(layer, layer.name), fill: undefined, text: undefined, shape: undefined };
+      // Live filters are baked in as they look.
+      const tiles = layer.fill ? mergeTiles(doc, [plain], true) : live ? filteredTiles(doc, layer) : layer.tiles.map((t) => t?.retain() ?? null);
+      const flat: Layer = { ...cloneLayer(layer, layer.name), fill: undefined, text: undefined, shape: undefined, filters: undefined };
       flat.tiles.forEach((t) => t?.release());
       flat.tiles = tiles;
+      flat.filterMask?.tiles.forEach((t) => t?.release());
+      flat.filterMask = undefined;
       const list = doc.siblingsOf(layer);
       spliceLayers(doc, list, list.indexOf(layer), 1, [flat], flat.id, t("Rasterize layer"), "layers");
     }),
@@ -539,6 +547,7 @@ export const maskCommands = {
   edit: (mask: boolean) =>
     withDoc((doc, layer) => {
       doc.maskEditing = mask && !!layer.mask;
+      doc.maskKind = "mask";
       doc.touch();
     }),
   /** Shows the mask in grey on the canvas, or the image again. */

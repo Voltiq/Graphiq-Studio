@@ -16,7 +16,8 @@ import { T } from "./context";
 import { History, type Step } from "./history";
 import { Tile } from "./tile";
 import type { Selection } from "./selection";
-import type { AdjustId, Params } from "./adjust";
+import type { AdjustId, ColourContext, Params } from "./adjust";
+import type { FilterId } from "./filter";
 import type { Lut } from "./tone";
 import type { FillSpec } from "./fills";
 
@@ -54,7 +55,29 @@ export interface Layer {
   adjust?: LayerAdjust;
   /** A fill layer: a colour, gradient or pattern over the whole canvas, drawn from these settings. Replaced, never changed in place. */
   fill?: FillSpec;
+  /** Live filters, applied in order to the layer's pixels each time they change. Replaced, never changed in place. */
+  filters?: LiveFilter[];
+  /** Where the live filters show (white) or not (black). */
+  filterMask?: LayerMask;
 }
+
+/** A filter kept on a layer, editable at any time. */
+export interface LiveFilter {
+  id: FilterId;
+  params: Params;
+  /** The primary and secondary colours when it was made (some filters use them). */
+  colours: ColourContext;
+  enabled: boolean;
+  /** How it blends with what it filtered. */
+  opacity: number;
+  blend: BlendMode;
+}
+
+/** Which mask of a layer: its own, or its live filters'. */
+export type MaskKind = "mask" | "filters";
+
+/** Mask views' ids: -id for a layer's mask, -(id + FILTER_MASK) for its filters' mask. */
+const FILTER_MASK = 2 ** 30;
 
 export interface LayerAdjust {
   id: AdjustId;
@@ -115,30 +138,52 @@ export interface Place {
 
 export const isGroup = (l: Layer | undefined | null): boolean => !!l?.children;
 
-const maskViews = new WeakMap<Layer, Layer>();
+const maskViews = { mask: new WeakMap<Layer, Layer>(), filters: new WeakMap<Layer, Layer>() };
+
+/** A layer's mask of this kind. */
+export const maskOf = (layer: Layer, kind: MaskKind): LayerMask | undefined => (kind === "mask" ? layer.mask : layer.filterMask);
+
+/** The id of a layer's mask view. */
+export const maskViewId = (layer: Layer, kind: MaskKind): number => (kind === "mask" ? -layer.id : -(layer.id + FILTER_MASK));
+
+/** What a view's id stands for: the layer it belongs to and which of its masks. */
+export function viewOf(id: number): { layerId: number; kind: MaskKind } | null {
+  if (id >= 0) return null;
+  return -id >= FILTER_MASK ? { layerId: -id - FILTER_MASK, kind: "filters" } : { layerId: -id, kind: "mask" };
+}
 
 /**
- * A layer's mask as a layer of its own, for the tools: its tiles are the mask's, its id is the
- * layer's negated (so `doc.layer` finds it again), and painting on it bumps the layer's `rev`.
+ * A layer's mask (or its live filters' mask) as a layer of its own, for the tools: its tiles are
+ * the mask's, its id says whose mask it is (so `doc.layer` finds it again), and painting on it bumps
+ * the layer's `rev`.
  */
-export function maskLayer(layer: Layer): Layer {
-  let view = maskViews.get(layer);
+export function maskLayer(layer: Layer, kind: MaskKind = "mask"): Layer {
+  let view = maskViews[kind].get(layer);
   if (view) return view;
+  const m = () => maskOf(layer, kind);
   view = Object.defineProperties({ blend: "normal", opacity: 1 } as Layer, {
-    id: { get: () => -layer.id, enumerable: true },
-    name: { get: () => `${layer.name} mask`, enumerable: true },
+    id: { get: () => maskViewId(layer, kind), enumerable: true },
+    name: { get: () => (kind === "mask" ? `${layer.name} mask` : `${layer.name} filter mask`), enumerable: true },
     visible: { get: () => layer.visible, enumerable: true },
-    tiles: { get: () => layer.mask?.tiles ?? [], set: (v) => layer.mask && (layer.mask.tiles = v), enumerable: true },
-    rev: {
-      get: () => layer.mask?.rev ?? 0,
+    tiles: {
+      get: () => m()?.tiles ?? [],
       set: (v) => {
-        if (layer.mask) layer.mask.rev = v;
+        const mask = m();
+        if (mask) mask.tiles = v;
+      },
+      enumerable: true,
+    },
+    rev: {
+      get: () => m()?.rev ?? 0,
+      set: (v) => {
+        const mask = m();
+        if (mask) mask.rev = v;
         layer.rev++;
       },
       enumerable: true,
     },
   });
-  maskViews.set(layer, view);
+  maskViews[kind].set(layer, view);
   return view;
 }
 
@@ -242,6 +287,8 @@ export class Doc {
   picked = new Set<number>();
   /** A dialog is changing a layer's settings live (an adjustment layer's): redraws come in small steps, oldest first. */
   previewing = false;
+  /** The layer whose live filters a dialog is changing: they're made for each frame, not kept, until it closes. */
+  filterPreview: Layer | null = null;
   /** The layer whose mask is being edited or shown: it holds only while that layer stays active. */
   private maskEditFor: number | null = null;
   private maskViewFor: number | null = null;
@@ -251,7 +298,10 @@ export class Doc {
   }
   set maskEditing(on: boolean) {
     this.maskEditFor = on ? this.activeId : null;
+    if (!on) this.maskKind = "mask";
   }
+  /** Which of the active layer's masks the tools paint while `maskEditing`. */
+  maskKind: MaskKind = "mask";
   /** The canvas shows the active layer's mask in grey instead of the image (Alt+click its thumbnail). */
   get viewMask(): boolean {
     return this.maskViewFor !== null && this.maskViewFor === this.activeId;
@@ -324,21 +374,23 @@ export class Doc {
   /** What the tools change: the active layer, or its mask while the mask is being edited. */
   get target(): Layer | undefined {
     const a = this.active;
-    return a && this.maskEditing && a.mask ? maskLayer(a) : a;
+    return a && this.maskEditing && maskOf(a, this.maskKind) ? maskLayer(a, this.maskKind) : a;
   }
 
   /** A layer by id; a negative id is that layer's mask (see maskLayer). */
   layer(id: number): Layer | undefined {
-    if (id < 0) {
-      const owner = find(this.layers, (l) => l.id === -id);
-      return owner?.mask ? maskLayer(owner) : undefined;
+    const v = viewOf(id);
+    if (v) {
+      const owner = find(this.layers, (l) => l.id === v.layerId);
+      return owner && maskOf(owner, v.kind) ? maskLayer(owner, v.kind) : undefined;
     }
     return find(this.layers, (l) => l.id === id);
   }
 
   /** The layer a mask's view belongs to (or the layer itself). */
   owner(layer: Layer): Layer {
-    return layer.id < 0 ? (find(this.layers, (l) => l.id === -layer.id) ?? layer) : layer;
+    const v = viewOf(layer.id);
+    return v ? (find(this.layers, (l) => l.id === v.layerId) ?? layer) : layer;
   }
 
   /** Every layer, groups and those in them included, in drawing order. */
@@ -417,7 +469,8 @@ export class Doc {
   markLayerDirty(layer: Layer) {
     const mark = (l: Layer) => {
       // An adjustment layer changes everything below it, and a fill layer covers everything.
-      if (l.adjust || l.fill) return this.markAllDirty();
+      // Live filters reach past the layer's pixels (a blur spreads).
+      if (l.adjust || l.fill || l.filters?.length) return this.markAllDirty();
       l.tiles.forEach((t, i) => t && this.dirty.add(i));
       l.children?.forEach(mark);
     };
@@ -442,6 +495,7 @@ export class Doc {
     for (const l of this.allLayers) {
       for (const t of l.tiles) if (t) into.add(t);
       if (l.mask) for (const t of l.mask.tiles) if (t) into.add(t);
+      if (l.filterMask) for (const t of l.filterMask.tiles) if (t) into.add(t);
     }
     return into;
   }
@@ -483,6 +537,8 @@ function releaseLayer(layer: Layer) {
   layer.tiles = layer.tiles.map(() => null);
   releaseMask(layer.mask);
   if (layer.mask) layer.mask.tiles = layer.mask.tiles.map(() => null);
+  releaseMask(layer.filterMask);
+  if (layer.filterMask) layer.filterMask.tiles = layer.filterMask.tiles.map(() => null);
   layer.children?.forEach(releaseLayer);
 }
 
@@ -492,6 +548,7 @@ export function cloneLayer(layer: Layer, name: string): Layer {
   if (layer.children) copy.children = layer.children.map((c) => cloneLayer(c, c.name));
   if (layer.lock) copy.lock = { ...layer.lock };
   copy.mask = copyMask(layer.mask);
+  copy.filterMask = copyMask(layer.filterMask);
   if (layer.vmask) copy.vmask = { ...layer.vmask };
   return copy;
 }
@@ -502,8 +559,10 @@ export function cloneLayer(layer: Layer, name: string): Layer {
  */
 export function mapPixels(layer: Layer, fn: (l: Layer) => (Tile | null)[], masks: "all" | "linked" = "all"): Layer {
   const mask = layer.mask && (masks === "all" || layer.mask.linked) ? { ...layer.mask, tiles: fn(maskLayer(layer)), rev: layer.mask.rev + 1 } : copyMask(layer.mask);
+  // The filters' mask always goes with the pixels.
+  const filterMask = layer.filterMask && { ...layer.filterMask, tiles: fn(maskLayer(layer, "filters")), rev: layer.filterMask.rev + 1 };
   if (layer.children) return { ...layer, mask, children: layer.children.map((c) => mapPixels(c, fn, masks)), rev: layer.rev + 1 };
-  return { ...layer, mask, text: undefined, shape: undefined, tiles: fn(layer), rev: layer.rev + 1 };
+  return { ...layer, mask, filterMask, text: undefined, shape: undefined, tiles: fn(layer), rev: layer.rev + 1 };
 }
 
 /** The next free "Layer N" name. */
@@ -845,6 +904,34 @@ export function maskChange(doc: Doc, layer: Layer, after: LayerMask | undefined,
     redo: () => put(after),
     dispose: (applied) => releaseMask(applied ? b : after),
   };
+}
+
+/**
+ * Gives a layer new live filters (none takes them away), as one step. The first brings a filter
+ * mask that shows them everywhere; the last one gone takes the mask with it.
+ */
+export function filtersStep(doc: Doc, layer: Layer, filters: LiveFilter[] | undefined, label: string, icon = "sparkles", mask?: LayerMask) {
+  const f0 = layer.filters;
+  const m0 = layer.filterMask;
+  const f1 = filters?.length ? filters : undefined;
+  // A new mask (`mask`, else one that shows everything) comes with the first filter.
+  const m1 = f1 ? (m0 ?? mask ?? { tiles: new Array<Tile | null>(doc.tileCount).fill(null), fill: 1 as const, enabled: true, linked: true, rev: 0 }) : undefined;
+  const put = (f: LiveFilter[] | undefined, m: LayerMask | undefined) => {
+    layer.filters = f;
+    layer.filterMask = m;
+    if (!m && doc.activeId === layer.id && doc.maskKind === "filters") doc.maskEditing = false;
+    layer.rev++;
+    doc.markAllDirty();
+  };
+  put(f1, m1);
+  commit(doc, {
+    label,
+    icon,
+    undo: () => put(f0, m0),
+    redo: () => put(f1, m1),
+    // The mask that's no longer anywhere is freed.
+    dispose: (applied) => m0 !== m1 && releaseMask(applied ? m0 : m1),
+  });
 }
 
 /** Gives an adjustment layer new settings, as one step. */

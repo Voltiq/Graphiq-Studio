@@ -18,7 +18,7 @@ import { selectCommands as sel } from "./select";
 import { clipboardCommands as clip } from "./clipboard";
 import { ADJUSTMENTS, ADJUST_MENU, AUTO, runAdjustment, runAuto } from "./adjust";
 import { FILTER, FILTERS } from "../engine/filters";
-import { EFFECTS_MENU, lastFilter, repeatFilter, runFilter } from "./filter";
+import { EFFECTS_MENU, filterPrefs, lastFilter, liveFilterCommands, repeatFilter, runFilter } from "./filter";
 import { swapColors } from "../components/ColorPicker";
 
 export interface Command {
@@ -192,7 +192,7 @@ function commandList(): Command[] {
     { id: "layer.clip", label: t("Clipping mask"), icon: "corner-left-down", keys: ["Ctrl+Alt+G"], checked: () => !!activeDoc()?.active?.clip, enabled: () => !!activeDoc()?.active, run: layerCommands.clip },
     { id: "mask.add", label: t("Add mask"), icon: "square-dashed", enabled: () => !!activeDoc()?.active && !hasMask(), run: () => maskCommands.add(false) },
     { id: "mask.addHide", label: t("Add mask that hides"), enabled: () => !!activeDoc()?.active && !hasMask(), run: () => maskCommands.add(true) },
-    { id: "mask.edit", label: t("Paint on the mask"), checked: () => !!activeDoc()?.maskEditing, enabled: hasMask, run: () => maskCommands.edit(!activeDoc()?.maskEditing) },
+    { id: "mask.edit", label: t("Paint on the mask"), checked: () => !!activeDoc()?.maskEditing && activeDoc()?.maskKind === "mask", enabled: hasMask, run: () => maskCommands.edit(!activeDoc()?.maskEditing) },
     { id: "mask.view", label: t("Show the mask"), checked: () => !!activeDoc()?.viewMask, enabled: () => hasMask() || hasVectorMask(), run: maskCommands.view },
     { id: "mask.toggle", label: t("Turn mask on or off"), enabled: hasMask, run: maskCommands.toggle },
     { id: "mask.invert", label: t("Invert mask"), enabled: hasMask, run: maskCommands.invert },
@@ -236,7 +236,7 @@ function commandList(): Command[] {
     { id: "layer.fill.solid", label: t("New colour fill layer"), icon: "paint-bucket", enabled: hasDoc, run: () => layerCommands.addFill("solid") },
     { id: "layer.fill.gradient", label: t("New gradient fill layer"), icon: "blend", enabled: hasDoc, run: () => layerCommands.addFill("gradient") },
     { id: "layer.fill.pattern", label: t("New pattern fill layer"), icon: "grid-3x3", enabled: hasDoc, run: () => layerCommands.addFill("pattern") },
-    { id: "layer.rasterize", label: t("Rasterize layer"), enabled: () => { const l = activeDoc()?.active; return !!(l?.fill || l?.text || l?.shape); }, run: layerCommands.rasterize },
+    { id: "layer.rasterize", label: t("Rasterize layer"), enabled: () => { const l = activeDoc()?.active; return !!(l?.fill || l?.text || l?.shape || l?.filters?.length); }, run: layerCommands.rasterize },
     ...ADJUSTMENTS.map((d) => ({
       id: `layer.adjust.${d.id}`,
       label: t("New {0} layer", t(d.name)),
@@ -257,6 +257,26 @@ function commandList(): Command[] {
       keys: ["Ctrl+F"],
       enabled: () => hasDoc() && !!lastFilter,
       run: repeatFilter,
+    },
+    {
+      id: "filter.live",
+      label: t("Add effects as live filters"),
+      icon: "sparkles",
+      checked: () => filterPrefs.live,
+      run: () => {
+        filterPrefs.live = !filterPrefs.live;
+        bump();
+      },
+    },
+    {
+      id: "filter.clearLive",
+      label: t("Delete live filters"),
+      icon: "trash-2",
+      enabled: () => !!activeDoc()?.active?.filters?.length,
+      run: () => {
+        const doc = activeDoc();
+        if (doc?.active) liveFilterCommands.clear(doc, doc.active);
+      },
     },
 
     // Colours and brush
@@ -306,7 +326,7 @@ export const MENUS: { id: string; label: string; items: MenuEntry[] }[] = [
       ...ADJUST_MENU.flatMap((id) => (id === "-" ? ["-"] : id === "gradientMap" ? [`adjust.${id}`, "filter.shadowsHighlights"] : [`adjust.${id}`])),
     ],
   },
-  { id: "effects", label: "Effects", items: ["filter.repeat", "-", ...EFFECTS_MENU.map((m) => ({ label: m.label, icon: m.icon, items: m.items.map((id) => `filter.${id}`) }))] },
+  { id: "effects", label: "Effects", items: ["filter.repeat", "filter.live", "filter.clearLive", "-", ...EFFECTS_MENU.map((m) => ({ label: m.label, icon: m.icon, items: m.items.map((id) => `filter.${id}`) }))] },
   {
     id: "layers",
     label: "Layers",

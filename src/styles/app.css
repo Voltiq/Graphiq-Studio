@@ -3255,3 +3255,57 @@ button {
 .viewport.tool-pen[data-pen="add"] {
   cursor: copy;
 }
+
+/* Live filters, under their layer */
+.live-filters.is-hidden {
+  opacity: 0.55;
+}
+.live-filter-head,
+.live-filter-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-075);
+  padding-right: var(--space-100);
+  border-radius: var(--r-md);
+  color: var(--text-3);
+  font-size: 0.75rem;
+}
+.live-filter-head {
+  height: 2.375rem;
+}
+.live-filter-head .live-filter-mask {
+  position: relative;
+  cursor: pointer;
+}
+.live-filter-title {
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.live-filter-row {
+  height: 1.875rem;
+  color: var(--text-2);
+  transition: background var(--duration-xshort) var(--ease);
+}
+.live-filter-row:hover {
+  background: var(--wash);
+}
+.live-filter-row .layer-eye {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.live-filter-row .live-filter-icon {
+  flex: none;
+  color: var(--text-3);
+}
+.live-filter-row.is-off .layer-name,
+.live-filter-row.is-off .live-filter-icon {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.filter-live-blend {
+  display: grid;
+  gap: var(--space-100);
+  margin-top: var(--space-150);
+  padding-top: var(--space-150);
+  border-top: 1px solid var(--line);
+}

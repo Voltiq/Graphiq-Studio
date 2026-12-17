@@ -272,6 +272,8 @@ export class FilterSession {
     readonly def: FilterDef,
     params: Params,
     private readonly colours: ColourContext,
+    /** Filters the whole layer, whatever is selected (a live filter). */
+    private readonly whole = false,
   ) {
     const g = getGpu();
     const gl = (this.gl = g.gl);
@@ -313,6 +315,46 @@ export class FilterSession {
 
   private params: Params = {};
 
+  /**
+   * The layer's tiles at `changed` are now `tiles`' (a live filter's layer was painted on): copies
+   * them in and makes the passes over the whole picture again. Cheaper than a new session, which
+   * has to set aside room for the whole layer.
+   */
+  update(tiles: (Tile | null)[], changed: Iterable<number>) {
+    const gl = this.gl;
+    const fb = gl.createFramebuffer()!;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.src);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.clearColor(0, 0, 0, 0);
+    for (const idx of changed) {
+      const tile = tiles[idx];
+      this.content[idx] = !!tile;
+      if (tile) {
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tile.tex(), 0);
+        gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, idx, 0, 0, T, T);
+      } else {
+        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, this.src, 0, idx);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      }
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fb);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+    this.near = null;
+    this.pyramidKey = "";
+    this.set(this.params);
+  }
+
+  private get sel() {
+    return this.whole ? null : this.doc.selection;
+  }
+
+  /** How far (in pixels) a pixel's change reaches with the current values. */
+  get reach(): number {
+    return this.plan?.reach ?? 0;
+  }
+
   /** Whether the current values change anything. */
   get active() {
     return !!this.plan;
@@ -324,7 +366,7 @@ export class FilterSession {
 
   /** Whether tile `idx` can change: some of it is selected and something is near enough to reach it. */
   affects(idx: number): boolean {
-    const sel = this.doc.selection;
+    const sel = this.sel;
     if (sel && !sel.tiles[idx]) return false;
     if (!this.plan) return false;
     if (this.def.touchesEmpty || this.content[idx]) return true;
@@ -462,7 +504,7 @@ export class FilterSession {
     gl.bindTexture(gl.TEXTURE_2D, low?.tex ?? null);
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, internal ? null : (this.pyramid?.tex ?? null));
-    const sel = this.doc.selection;
+    const sel = this.sel;
     const mask = final && idx !== undefined && sel ? sel.tiles[idx] : FULL;
     const hasMask = !!mask && mask !== FULL;
     gl.activeTexture(gl.TEXTURE4);

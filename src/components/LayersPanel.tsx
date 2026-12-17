@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import {
   ChevronRight,
   Copy,
@@ -38,6 +38,8 @@ import { t } from "../lib/i18n";
 import { cx } from "../lib/utils";
 import { openDialog } from "../state/dialogs";
 import { canChange, changed, layerCommands, maskCommands, settle } from "../state/editor";
+import { liveFilterCommands } from "../state/filter";
+import { FILTER } from "../engine/filters";
 import { beginText, TextSession } from "../state/text";
 import { beginShape, ShapeSession } from "../state/shapes";
 import { app, bump, useApp } from "../state/app";
@@ -343,8 +345,8 @@ export function LayersPanel({ doc }: { doc: Doc }) {
         }}
       >
         {rows.map(({ layer, depth }) => (
+          <Fragment key={layer.id}>
           <LayerRow
-            key={layer.id}
             doc={doc}
             layer={layer}
             depth={depth}
@@ -358,6 +360,7 @@ export function LayersPanel({ doc }: { doc: Doc }) {
               pick(layer, e);
               if (target && doc.activeId === layer.id) {
                 doc.maskEditing = target === "mask" && !!layer.mask;
+                doc.maskKind = "mask";
                 doc.touch();
                 changed();
               }
@@ -375,6 +378,8 @@ export function LayersPanel({ doc }: { doc: Doc }) {
             }}
             onStartRename={() => setRenaming(layer.id)}
           />
+          {!!layer.filters?.length && <LiveFilterRows doc={doc} layer={layer} depth={depth} selected={layer.id === active?.id} onMenu={(r) => setMenu(r)} />}
+          </Fragment>
         ))}
       </div>
       {menu && <Menu request={menu} onClose={() => setMenu(null)} />}
@@ -501,7 +506,7 @@ function LayerRow({
           <CornerLeftDown size={13} aria-hidden="true" />
         </span>
       )}
-      <span className={cx("layer-thumb-wrap", (group || layer.adjust || layer.fill) && "is-folder", selected && !!layer.mask && !doc.maskEditing && "is-target")}>
+      <span className={cx("layer-thumb-wrap", (group || layer.adjust || layer.fill) && "is-folder", selected && !!(layer.mask || layer.filterMask) && !doc.maskEditing && "is-target")}>
         {layer.adjust ? (
           <AdjustMark id={layer.adjust.id} />
         ) : layer.fill ? (
@@ -541,7 +546,7 @@ function LayerRow({
             {layer.mask.linked ? <Link2 size={12} aria-hidden="true" /> : <Link2Off size={12} aria-hidden="true" />}
           </button>
           <span
-            className={cx("layer-thumb-wrap layer-mask-thumb", selected && doc.maskEditing && "is-target", !layer.mask.enabled && "is-off")}
+            className={cx("layer-thumb-wrap layer-mask-thumb", selected && doc.maskEditing && doc.maskKind === "mask" && "is-target", !layer.mask.enabled && "is-off")}
             data-tooltip={t("Mask: click to paint on it · Alt+click to see it · Shift+click to turn it off")}
             onPointerDown={(e) => {
               if (e.button !== 0 || !(e.altKey || e.shiftKey)) return;
@@ -584,6 +589,87 @@ function LayerRow({
           <Lock size={12} aria-label={lockText(layer.lock!)} />
         </span>
       )}
+    </div>
+  );
+}
+
+/**
+ * A layer's live filters, under its row: their mask (click to paint on it, Shift+click to turn it
+ * off), then each filter, the last to run on top. Double-click one to change it.
+ */
+function LiveFilterRows({ doc, layer, depth, selected, onMenu }: { doc: Doc; layer: Layer; depth: number; selected: boolean; onMenu: (r: MenuRequest) => void }) {
+  const filters = layer.filters!;
+  const m = layer.filterMask;
+  const indent = { paddingLeft: `calc(var(--space-050) + ${depth} * 1rem + 2.25rem)` };
+  const editingMask = selected && doc.maskEditing && doc.maskKind === "filters";
+  return (
+    <div className={cx("live-filters", !layer.visible && "is-hidden")} role="group" aria-label={t("Live filters on “{0}”", layer.name)}>
+      <div className="live-filter-head" style={indent}>
+        {m && (
+          <span
+            className={cx("layer-thumb-wrap layer-mask-thumb live-filter-mask", editingMask && "is-target", !m.enabled && "is-off")}
+            data-tooltip={t("Filter mask: click to paint on it · Shift+click to turn it off")}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.stopPropagation();
+              if (e.shiftKey) liveFilterCommands.toggleMask(doc, layer);
+              else liveFilterCommands.editMask(doc, layer, !editingMask);
+            }}
+          >
+            <Thumb doc={doc} layer={maskLayer(layer, "filters")} rev={m.rev} width={42} height={30} className="layer-thumb" />
+          </span>
+        )}
+        <span className="live-filter-title">{t("Live filters")}</span>
+      </div>
+      {filters
+        .map((f, i) => ({ f, i }))
+        .reverse()
+        .map(({ f, i }) => {
+          const Icon = icon(FILTER[f.id].icon) ?? SlidersHorizontal;
+          const name = t(FILTER[f.id].name);
+          return (
+            <div
+              key={i}
+              className={cx("live-filter-row", !f.enabled && "is-off")}
+              style={indent}
+              onDoubleClick={(e) => {
+                if (!(e.target as HTMLElement).closest("button")) liveFilterCommands.edit(doc, layer, i);
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                onMenu({
+                  x: e.clientX,
+                  y: e.clientY,
+                  items: [
+                    { label: t("Change {0}…", name), icon: SlidersHorizontal, onSelect: () => liveFilterCommands.edit(doc, layer, i) },
+                    { label: f.enabled ? t("Hide filter") : t("Show filter"), onSelect: () => liveFilterCommands.toggle(doc, layer, i) },
+                    { label: t("Run later"), disabled: i === filters.length - 1, onSelect: () => liveFilterCommands.move(doc, layer, i, 1) },
+                    { label: t("Run earlier"), disabled: i === 0, onSelect: () => liveFilterCommands.move(doc, layer, i, -1) },
+                    { type: "separator" },
+                    { label: t("Delete filter"), icon: Trash2, onSelect: () => liveFilterCommands.remove(doc, layer, i) },
+                    { label: t("Delete all live filters"), onSelect: () => liveFilterCommands.clear(doc, layer) },
+                    { label: t("Rasterize layer"), onSelect: () => (setActive(doc, layer.id), layerCommands.rasterize()) },
+                  ],
+                });
+              }}
+            >
+              <button
+                type="button"
+                className="layer-eye"
+                aria-label={f.enabled ? t("Hide {0}", name) : t("Show {0}", name)}
+                onClick={() => liveFilterCommands.toggle(doc, layer, i)}
+              >
+                {f.enabled ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}
+              </button>
+              <Icon size={14} aria-hidden="true" className="live-filter-icon" />
+              <span className="layer-name" data-tooltip={t("{0}: double-click to change", name)}>
+                {name}
+              </span>
+              {f.blend !== "normal" && <span className="layer-badge">{t(BLEND_NAMES[f.blend])}</span>}
+              {f.opacity < 1 && <span className="layer-badge layer-badge-mono">{Math.round(f.opacity * 100)}%</span>}
+            </div>
+          );
+        })}
     </div>
   );
 }

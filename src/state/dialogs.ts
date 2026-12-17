@@ -17,7 +17,8 @@ export type Dialog =
   | { kind: "refine"; docId: number; op: import("../engine/refine").RefineOp }
   | { kind: "color-range"; docId: number }
   | { kind: "adjust"; docId: number; id: import("../engine/adjust").AdjustId }
-  | { kind: "filter"; docId: number; id: import("../engine/filter").FilterId };
+  /** `live`: changing a layer's live filter. */
+  | { kind: "filter"; docId: number; id: import("../engine/filter").FilterId; live?: { layerId: number; index: number } };
 
 export interface Question {
   title: string;

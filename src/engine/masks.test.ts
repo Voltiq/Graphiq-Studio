@@ -105,3 +105,51 @@ describe("adjustment layers", () => {
     expect(layer.adjust.params.x).toBeUndefined();
   });
 });
+
+describe("live filters", () => {
+  const blur = { id: "gaussianBlur" as const, params: { radius: 4 }, colours: { primary: [0, 0, 0], secondary: [1, 1, 1] } as never, enabled: true, opacity: 1, blend: "normal" as const };
+
+  it("adds filters with a mask that comes and goes with them", async () => {
+    const { filtersStep } = await import("./document");
+    const { doc, layer } = docWithLayer();
+    filtersStep(doc, layer, [blur], "Live blur");
+    expect(layer.filters).toHaveLength(1);
+    const mask = layer.filterMask!;
+    expect(mask.fill).toBe(1);
+    // A second filter keeps the same mask.
+    filtersStep(doc, layer, [blur, { ...blur, params: { radius: 8 } }], "Live blur");
+    expect(layer.filterMask).toBe(mask);
+    // Taking them all away takes the mask too; undo brings both back.
+    filtersStep(doc, layer, undefined, "Delete live filters");
+    expect(layer.filters).toBeUndefined();
+    expect(layer.filterMask).toBeUndefined();
+    doc.history.undo();
+    expect(layer.filters).toHaveLength(2);
+    expect(layer.filterMask).toBe(mask);
+    doc.history.undo();
+    doc.history.undo();
+    expect(layer.filters).toBeUndefined();
+  });
+
+  it("paints the filters' mask through a view of its own", async () => {
+    const { filtersStep, viewOf } = await import("./document");
+    const { doc, layer } = docWithLayer();
+    filtersStep(doc, layer, [blur], "Live blur");
+    maskStep(doc, layer, { tiles: new Array(doc.tileCount).fill(null), fill: 1, enabled: true, linked: true, rev: 0 }, "Add mask");
+    doc.maskEditing = true;
+    doc.maskKind = "filters";
+    const view = doc.target!;
+    expect(view).toBe(maskLayer(layer, "filters"));
+    expect(view).not.toBe(maskLayer(layer));
+    expect(viewOf(view.id)).toEqual({ layerId: layer.id, kind: "filters" });
+    expect(doc.layer(view.id)).toBe(view);
+    expect(doc.owner(view)).toBe(layer);
+    const t = fake();
+    view.tiles = [t];
+    expect(layer.filterMask!.tiles[0]).toBe(t);
+    expect(layer.mask!.tiles[0]).toBeNull();
+    // Leaving mask editing goes back to the layer's own mask next time.
+    doc.maskEditing = false;
+    expect(doc.maskKind).toBe("mask");
+  });
+});

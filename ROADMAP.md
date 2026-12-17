@@ -253,11 +253,17 @@ layer is copied for the preview; letting go makes the step in 0.29–0.37 s. A p
 - [x] Layer masks (paint black / white, `Alt+click` to view, link / unlink), vector masks
 - [x] Clipping masks (`Ctrl+Alt+G`)
 - [x] Adjustment layers for every adjustment, editable at any time
-- [ ] Live filters (smart filters) with their own masks and blend modes, re-editable
+- [x] Live filters (smart filters) with their own masks and blend modes, re-editable
 - [x] Fill layers: solid colour, gradient, pattern
 - [ ] Layer effects: drop shadow, inner shadow, outer / inner glow, stroke, bevel, colour / gradient overlay
 - [ ] **Edit stack**: one panel that lists every non-destructive step on a layer in order, with on / off,
       reorder, and a solo view of each step
+
+**Measured for v0.6.4** (8000 × 6000, test build, real input): dragging a live Gaussian blur's radius keeps
+frames at 7 ms (median; p95 8), the same as the ordinary Gaussian blur dialog, which is now also p95 8 (was
+16–23: its full-size pane waited for the GPU). Painting on a layer with a live blur keeps 7 ms (p95 8); when
+the stroke ends, the blur runs again on what it reaches over the next frames (median 7 ms; the first frame,
+which updates the filter's copy of the layer, took 33–157 ms).
 
 **Measured for v0.6.3** (8000 × 6000, test build, real input): dragging a slider in an adjustment layer's
 dialog (Hue / saturation) or a fill layer's (a gradient's angle) keeps frames at 7 ms (median; p95 7), the

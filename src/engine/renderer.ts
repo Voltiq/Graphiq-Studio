@@ -14,7 +14,9 @@ import { renderFill } from "./fills";
 import { bindFrame, getGpu, giveMaskTexture, giveTileTexture, presentFrame, T, takeMaskTexture, takeTileTexture } from "./context";
 import { DAB_STRIDE } from "./dynamics";
 import { tipImage } from "./tips";
-import { clipBase, onFreeComposite, type Doc, type Layer, type Stroke } from "./document";
+import { clipBase, flatLayers, maskOf, maskViewId, viewOf, onFreeComposite, type Doc, type Layer, type LayerMask, type Stroke } from "./document";
+import { liveTile, previewTile, syncLiveFilters, type Mix } from "./livefilters";
+import type { BlendMode } from "./blend";
 import { bindTarget, createTexture, deleteTexture } from "./gl";
 import { drawSelection, FULL, maskFromShape, type MaskTile, type Selection } from "./selection";
 import { isEmptyPath, pathBounds, toPath2D, type VectorPath } from "./paths";
@@ -237,6 +239,90 @@ interface Composer {
   showMask?: Layer;
   /** Leaves masks out (applying a mask works out the layer's pixels without its other mask). */
   noMasks?: boolean;
+  /** Layers with live filters: their pixels for this tile with the filters, made before compositing starts. */
+  filtered?: Map<Layer, { tile?: Tile | null; tex?: WebGLTexture }>;
+  /** Textures to give back when the tile is done. */
+  scratch?: WebGLTexture[];
+}
+
+/** Draws `src` over `back` for tile `idx` of `doc` (normal mixes towards it), faded by `opacity` and the mask. */
+function mixer(doc: Doc, extra?: (idx: number, pass: Pass) => void): Mix {
+  return (idx: number, back: WebGLTexture | null, src: WebGLTexture | null, opacity: number, blend: BlendMode, mask: LayerMask | null, to: WebGLTexture) => {
+    const pass: Pass = { tile: null, srcTex: src, opacity, mode: BLEND_INDEX[blend], lerp: blend === "normal" };
+    if (mask) {
+      pass.maskTex = mask.tiles[idx]?.tex() ?? null;
+      pass.maskKind = pass.maskTex ? 2 : 1;
+      pass.maskFill = mask.fill;
+    }
+    extra?.(idx, pass);
+    beginPasses(doc, idx, !!pass.strokeTex);
+    drawPass(back, pass, to);
+    endPasses();
+  };
+}
+
+/**
+ * The pixels of the layers in `list` with live filters, for this tile: from their caches, made
+ * now where they aren't yet (counted in the passes). Painting on (or previewing) the filters' mask
+ * mixes it again here on every frame.
+ */
+function prepareLiveFilters(c: Composer, list: Layer[]) {
+  if (c.filtered) return;
+  c.filtered = new Map();
+  const { doc, idx } = c;
+  const mix = mixer(doc);
+  for (const l of flatLayers(list)) {
+    if (!l.filters?.length || (!l.visible && !c.force?.has(l))) continue;
+    if (doc.filterPreview === l) {
+      const to = takeTileTexture();
+      (c.scratch ??= []).push(to);
+      const cost = previewTile(doc, l, idx, mix, to, () => {
+        const t = takeTileTexture();
+        c.scratch!.push(t);
+        return t;
+      });
+      if (cost !== false) {
+        c.passes += cost;
+        c.filtered.set(l, { tex: to });
+        continue;
+      }
+    }
+    const r = liveTile(doc, l, idx, mix);
+    if (!r) continue;
+    c.passes += r.cost;
+    const view = maskViewId(l, "filters");
+    const s = c.live ? doc.stroke : null;
+    const stroke = s && s.layerId === view && s.tiles.has(idx) ? s : null;
+    const preview = c.live && doc.adjusting?.layerId === view ? c.adjTex : undefined;
+    if ((!stroke && !preview) || !l.filterMask) {
+      c.filtered.set(l, { tile: r.out });
+      continue;
+    }
+    const tex = takeTileTexture();
+    (c.scratch ??= []).push(tex);
+    const m = l.filterMask;
+    mixer(doc, (_, pass) => {
+      if (preview) {
+        pass.maskTex = preview;
+        pass.maskKind = 2;
+      }
+      if (stroke) {
+        pass.maskKind ??= 1;
+        pass.maskFill ??= m.fill;
+        pass.strokeTex = stroke.tiles.get(idx);
+        pass.stroke = stroke;
+        pass.strokeOnMask = true;
+        pass.targetTex = c.targetTex;
+      }
+    })(idx, l.tiles[idx]?.tex() ?? null, r.full?.tex() ?? null, 1, "normal", m, tex);
+    c.filtered.set(l, { tex });
+    c.passes++;
+  }
+}
+
+function endComposer(c: Composer) {
+  for (const t of c.scratch ?? []) giveTileTexture(t);
+  c.scratch = undefined;
 }
 
 /** A layer's masks for this tile, onto its pass. */
@@ -267,7 +353,8 @@ function shows(c: Composer, l: Layer): boolean {
   if ((!l.visible && !c.force?.has(l)) || l.opacity <= 0) return false;
   if (l.adjust || l.fill) return true;
   if (l.children) return l.children.some((k) => shows(c, k));
-  if (l.tiles[c.idx]) return true;
+  const lf = c.filtered?.get(l);
+  if (lf ? lf.tex || lf.tile : l.tiles[c.idx]) return true;
   if (!c.live) return false;
   const { doc, idx } = c;
   const s = doc.stroke;
@@ -281,6 +368,11 @@ let fillScratch: WebGLTexture | null = null;
 function leafPass(c: Composer, l: Layer): Pass {
   const base = c.base === l;
   const pass: Pass = { tile: l.tiles[c.idx], opacity: base ? 1 : l.opacity, mode: base ? 0 : BLEND_INDEX[l.blend] };
+  const f = c.filtered?.get(l);
+  if (f) {
+    if (f.tex) pass.srcTex = f.tex;
+    else pass.tile = f.tile ?? null;
+  }
   if (l.fill) {
     // Drawn from its settings into a scratch tile, used straight away by the pass.
     fillScratch ??= takeTileTexture();
@@ -453,11 +545,13 @@ function composeList(c: Composer, list: Layer[], back: WebGLTexture | null, out:
 
 /** Composites `list` for tile `idx` into `target`; false when nothing in it shows there. */
 function composeInto(c: Composer, list: Layer[], target: WebGLTexture): boolean {
-  if (!list.some((l) => shows(c, l))) return false;
+  prepareLiveFilters(c, list);
+  if (!list.some((l) => shows(c, l))) return endComposer(c), false;
   prepareVectorMasks(c, list);
   beginPasses(c.doc, c.idx, c.live && !!c.doc.stroke);
   composeList(c, list, null, target);
   endPasses();
+  endComposer(c);
   return true;
 }
 
@@ -468,20 +562,23 @@ export function compositeTile(doc: Doc, idx: number): number {
   const c: Composer = { doc, idx, live: true, passes: 0 };
   const viewed = doc.viewMask ? doc.active : undefined;
   if (viewed && (viewed.mask || viewed.vmask)) return showMaskTile(c, viewed);
-  if (!doc.layers.some((l) => shows(c, l))) {
-    if (doc.comp[idx]) freeCompTexture(doc.comp[idx]!);
-    doc.comp[idx] = null;
-    return 0;
-  }
-  const comp = (doc.comp[idx] ??= takeCompTexture());
-  const s = doc.stroke;
   // The preview renders first: it uses a program of its own.
   const adj = doc.adjusting;
   const adjLayer = adj ? doc.layer(adj.layerId) : undefined;
   // An adjustment of a mask: its owner's visibility is what counts.
   if (adj && adjLayer && (adj.layerId < 0 ? doc.shows(adjLayer) : shows(c, adjLayer))) c.adjTex = adj.render(idx);
+  const s = doc.stroke;
   // So does the stroke's target.
   c.targetTex = s?.mode === 3 && s.target && s.tiles.has(idx) ? s.target(idx) : null;
+  // And live filters.
+  prepareLiveFilters(c, doc.layers);
+  if (!doc.layers.some((l) => shows(c, l))) {
+    endComposer(c);
+    if (doc.comp[idx]) freeCompTexture(doc.comp[idx]!);
+    doc.comp[idx] = null;
+    return 0;
+  }
+  const comp = (doc.comp[idx] ??= takeCompTexture());
   composeInto(c, doc.layers, comp);
   gl.bindTexture(gl.TEXTURE_2D, comp);
   gl.generateMipmap(gl.TEXTURE_2D);
@@ -509,8 +606,19 @@ function showMaskTile(c: Composer, layer: Layer): number {
   return 1;
 }
 
+/** A layer's pixels with its live filters, each tile held once for the caller. */
+export function filteredTiles(doc: Doc, layer: Layer): (Tile | null)[] {
+  const mix = mixer(doc);
+  syncLiveFilters(doc, mix);
+  return layer.tiles.map((t, idx) => {
+    const r = liveTile(doc, layer, idx, mix);
+    return r ? (r.out?.retain() ?? null) : (t?.retain() ?? null);
+  });
+}
+
 /** `layers` (groups and all) merged for tile `idx` into `target`; false when nothing shows there. */
 export function composeLayers(doc: Doc, idx: number, layers: Layer[], target: WebGLTexture): boolean {
+  syncLiveFilters(doc, mixer(doc));
   return composeInto({ doc, idx, live: false, passes: 0 }, layers, target);
 }
 
@@ -522,6 +630,7 @@ export function composeLayers(doc: Doc, idx: number, layers: Layer[], target: We
 export function mergeTiles(doc: Doc, layers: Layer[], asBase = true): (Tile | null)[] {
   const out: (Tile | null)[] = new Array(doc.tileCount).fill(null);
   const force = new Set(layers);
+  syncLiveFilters(doc, mixer(doc));
   for (let idx = 0; idx < doc.tileCount; idx++) {
     const tex = takeTileTexture();
     if (composeInto({ doc, idx, live: false, passes: 0, force, base: asBase ? layers[0] : undefined }, layers, tex)) out[idx] = new Tile(tex).retain();
@@ -537,6 +646,7 @@ export function mergeTiles(doc: Doc, layers: Layer[], asBase = true): (Tile | nu
 export function processDirty(doc: Doc, visible: number[] | null, budget = 600, ms = Infinity): boolean {
   doc.floating?.syncDirect();
   syncVectorMasks(doc);
+  syncLiveFilters(doc, mixer(doc));
   if (doc.dirty.size === 0) return false;
   let spent = 0;
   const until = performance.now() + ms;
@@ -1075,7 +1185,8 @@ export function thumbnail(doc: Doc, layer: Layer | null, maxW: number, maxH: num
   const target = createTexture(gl, w, h);
   bindTarget(gl, target, w, h);
   // A mask is drawn over its fill: white where it shows the layer, black where it hides it.
-  const fill = layer && layer.id < 0 ? doc.owner(layer).mask?.fill : undefined;
+  const view = layer ? viewOf(layer.id) : null;
+  const fill = layer && view ? maskOf(doc.owner(layer), view.kind)?.fill : undefined;
   if (fill !== undefined) gl.clearColor(fill, fill, fill, 1);
   else gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);

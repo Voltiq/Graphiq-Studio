@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.4 — 2026-12-17
+
+Live filters.
+
+### Added
+- **Live filters**: tick **Live** in any effect's dialog (or Effects ▸ Add effects as live filters) and the
+  effect stays on the layer instead of changing its pixels. The layer's filters are listed under it in the
+  Layers panel, the last to run on top: double-click one to change its values, click its eye to hide it,
+  right-click it to run it earlier or later, delete it, or rasterize the layer.
+- Each live filter has its own blend mode and opacity, set in its dialog.
+- The live filters share a **filter mask**: click its thumbnail to paint where they show (black hides
+  them), Shift+click to turn it off. With a selection, the first live filter's mask shows it only there.
+- Painting, filling or retouching a layer with live filters filters the new pixels as soon as the stroke
+  ends; only the part the filters can reach from the change runs again.
+- **Rasterize layer** bakes the live filters into the pixels. Merging down or flattening keeps the look.
+- Repeat effect (`Ctrl+F`) repeats a live filter as a live filter.
+
+### Fixed
+- The canvas could start redrawing twice (or more) in the same frame after something changed while a
+  frame was being drawn, which made previews and slider drags slower than they should be.
+- An effect dialog's full-size pane no longer waits for the graphics card to finish before the canvas can
+  draw: dragging an effect's slider on a big image is smoother (p95 frame 8 ms, was 16–23).
+
 ## 0.6.3 — 2026-12-17
 
 Adjustment layers and fill layers.

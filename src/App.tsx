@@ -366,7 +366,7 @@ function DialogHost() {
         );
         break;
       case "filter":
-        body = doc?.active ? <FilterDialog key={dialog.id} doc={doc} def={FILTER[dialog.id]} /> : null;
+        body = doc?.active ? <FilterDialog key={`${dialog.id}:${dialog.live?.layerId}:${dialog.live?.index}`} doc={doc} def={FILTER[dialog.id]} live={dialog.live} /> : null;
         break;
     }
   }

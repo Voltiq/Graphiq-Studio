@@ -238,7 +238,8 @@ export function Viewport({ doc }: { doc: Doc }) {
         draw = true;
       }
       idle = draw || d.dirty.size ? 0 : idle + 1;
-      if (idle < 30) raf = requestAnimationFrame(frameAndHandles);
+      // Only one loop: a wake while this frame ran may have asked for the next one already.
+      if (idle < 30 && !raf) raf = requestAnimationFrame(frameAndHandles);
       // Marching ants: the dash moves a pixel every 60 ms while there is a selection. When nothing
       // else is happening the loop sleeps and a timer wakes it for the next step, rather than running every frame.
       const ants = !!d.selection && !app.quickMask;
