@@ -6,7 +6,11 @@ import {
   EyeOff,
   Folder,
   FolderOpen,
+  Blend,
+  Contrast,
   CornerLeftDown,
+  Grid3x3,
+  PaintBucket,
   FolderPlus,
   Link2,
   Link2Off,
@@ -26,6 +30,10 @@ import {
 import { BLEND_NAMES } from "../engine/blend";
 import { clipBase, LABEL_COLORS, maskLayer, moveLayerTo, sealLastStep, setActive, setLayerProps, type Doc, type Layer, type LayerLock, type Place } from "../engine/document";
 import { svgPath } from "../engine/paths";
+import { ADJUST, type AdjustId } from "../engine/adjust";
+import type { FillSpec } from "../engine/fills";
+import { ADJUST_MENU, runAdjustment } from "../state/adjust";
+import { icon } from "../lib/icons";
 import { t } from "../lib/i18n";
 import { cx } from "../lib/utils";
 import { openDialog } from "../state/dialogs";
@@ -202,6 +210,26 @@ export function LayersPanel({ doc }: { doc: Doc }) {
         <div className="panel-actions">
           <IconButton icon={Plus} label={t("Add new layer")} shortcut="Ctrl+Shift+N" spacing="compact" onClick={layerCommands.add} />
           <IconButton icon={FolderPlus} label={t("Group layers")} spacing="compact" onClick={layerCommands.group} />
+          <IconButton
+            icon={Contrast}
+            label={t("New fill or adjustment layer")}
+            spacing="compact"
+            onClick={(e) =>
+              setMenu({
+                anchor: e.currentTarget,
+                align: "end",
+                items: [
+                  { label: t("Colour fill"), icon: PaintBucket, onSelect: () => layerCommands.addFill("solid") },
+                  { label: t("Gradient fill"), icon: Blend, onSelect: () => layerCommands.addFill("gradient") },
+                  { label: t("Pattern fill"), icon: Grid3x3, onSelect: () => layerCommands.addFill("pattern") },
+                  { type: "separator" as const },
+                  ...ADJUST_MENU.map((id) =>
+                    id === "-" ? { type: "separator" as const } : { label: t(ADJUST[id].name), icon: icon(ADJUST[id].icon), onSelect: () => layerCommands.addAdjustment(id) },
+                  ),
+                ],
+              })
+            }
+          />
           <IconButton
             icon={RectangleCircle}
             label={t("Add mask (Alt: one that hides)")}
@@ -426,7 +454,14 @@ function LayerRow({
         // A text layer's thumbnail edits its text; another's opens its properties.
         const wrap = (e.target as HTMLElement).closest(".layer-thumb-wrap");
         if (wrap?.matches(".layer-mask-thumb, .layer-vmask-thumb")) return;
-        if (wrap && (layer.text || layer.shape)) editLiveLayer(doc, layer);
+        if (wrap && layer.fill) {
+          if (doc.activeId !== layer.id) setActive(doc, layer.id);
+          openDialog({ kind: "fill", docId: doc.id, layerId: layer.id });
+        } else if (wrap && layer.adjust) {
+          if (doc.activeId !== layer.id) setActive(doc, layer.id);
+          doc.maskEditing = false;
+          runAdjustment(ADJUST[layer.adjust.id]);
+        } else if (wrap && (layer.text || layer.shape)) editLiveLayer(doc, layer);
         else if (wrap) openDialog({ kind: "layer-props", docId: doc.id, layerId: layer.id });
         else if (!(e.target as HTMLElement).closest("button")) onStartRename();
       }}
@@ -466,8 +501,12 @@ function LayerRow({
           <CornerLeftDown size={13} aria-hidden="true" />
         </span>
       )}
-      <span className={cx("layer-thumb-wrap", group && "is-folder", selected && !!layer.mask && !doc.maskEditing && "is-target")}>
-        {group ? (
+      <span className={cx("layer-thumb-wrap", (group || layer.adjust || layer.fill) && "is-folder", selected && !!layer.mask && !doc.maskEditing && "is-target")}>
+        {layer.adjust ? (
+          <AdjustMark id={layer.adjust.id} />
+        ) : layer.fill ? (
+          <FillMark spec={layer.fill} />
+        ) : group ? (
           layer.collapsed ? (
             <Folder size={18} aria-hidden="true" />
           ) : (
@@ -546,6 +585,28 @@ function LayerRow({
         </span>
       )}
     </div>
+  );
+}
+
+/** A fill layer's colour, gradient or pattern, as its thumbnail. */
+function FillMark({ spec }: { spec: FillSpec }) {
+  const css = (c: [number, number, number]) => `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+  const background =
+    spec.kind === "solid"
+      ? css(spec.color)
+      : spec.kind === "gradient"
+        ? `linear-gradient(${90 - spec.angle}deg, ${(spec.reverse ? [...spec.stops].reverse().map((s) => ({ ...s, at: 1 - s.at })) : spec.stops).map((s) => `rgba(${s.c[0]}, ${s.c[1]}, ${s.c[2]}, ${s.c[3]}) ${(s.at * 100).toFixed(0)}%`).join(", ")})`
+        : `repeating-conic-gradient(${css(spec.fg)} 0 25%, ${css(spec.bg)} 0 50%) 0 0 / 10px 10px`;
+  return <span className="layer-fill-mark" style={{ background }} data-tooltip={t("Fill layer: double-click to change")} />;
+}
+
+/** An adjustment layer's kind, as its icon. */
+function AdjustMark({ id }: { id: AdjustId }) {
+  const Icon = icon(ADJUST[id].icon) ?? Contrast;
+  return (
+    <span className="layer-adjust-mark" data-tooltip={t("{0}: double-click to change", t(ADJUST[id].name))}>
+      <Icon size={17} aria-hidden="true" />
+    </span>
   );
 }
 

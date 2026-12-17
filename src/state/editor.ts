@@ -16,6 +16,8 @@ import {
   maskLayer,
   maskStep,
   removeStep,
+  cloneLayer,
+  setFillStep,
   setMaskProps,
   tilesStep,
   vectorMaskStep,
@@ -37,14 +39,17 @@ import { forgetSelection } from "./select";
 import { Floating } from "../engine/floating";
 import { blankDoc, decode, docFromImage, encode, FORMAT_INFO, type ExportFormat } from "../engine/io";
 import { fillMask, freeCompTexture, mergeTiles, pruneVectorMasks, transformTiles, type Affine } from "../engine/renderer";
-import { ADJUST, adjustTiles } from "../engine/adjust";
+import { ADJUST, adjustTiles, defaults, type AdjustId } from "../engine/adjust";
+import { colourContext } from "./adjust";
+import type { FillKind, FillSpec } from "../engine/fills";
+import { resolveStops } from "../engine/gradient";
 import type { Tile } from "../engine/tile";
 import { enforceBudget } from "../engine/tile";
 import { baseName, errorText, readFile, saveBytes, stripExtension } from "../lib/api";
 import { t } from "../lib/i18n";
 import { toast } from "../lib/toast";
 import { activeDoc, app, bump } from "./app";
-import { ask } from "./dialogs";
+import { ask, openDialog } from "./dialogs";
 import { fit, invalidate } from "./viewport";
 import { liveSession, settleLive } from "./live";
 
@@ -255,6 +260,16 @@ export function canChange(doc: Doc, layer: Layer | undefined, what: "pixels" | "
     toast({ kind: "info", title: t("A group has no pixels of its own"), description: t("Pick a layer in the group to change it.") });
     return false;
   }
+  if (what !== "all" && (layer.adjust || layer.fill)) {
+    toast({
+      kind: "info",
+      title: layer.adjust ? t("“{0}” is an adjustment layer", layer.name) : t("“{0}” is a fill layer", layer.name),
+      description: layer.adjust
+        ? t("It has no pixels: paint on its mask, or double-click its thumbnail to change its settings.")
+        : t("Paint on its mask, double-click its thumbnail to change the fill, or rasterize it to paint on it."),
+    });
+    return false;
+  }
   if (doc.locked(layer, what)) {
     toast({
       kind: "info",
@@ -291,16 +306,23 @@ export const layerCommands = {
       if (layer.children) {
         // A group merges into one layer.
         if (!canChange(doc, layer, "all")) return;
-        const merged: Layer = { ...newLayer(doc, layer.name), opacity: layer.opacity, blend: layer.passThrough ? "normal" : layer.blend, visible: layer.visible, label: layer.label };
-        merged.tiles = mergeTiles(doc, layer.children.filter((l) => l.visible), false);
+        const merged: Layer = { ...newLayer(doc, layer.name), opacity: layer.opacity, blend: layer.passThrough ? "normal" : layer.blend, visible: layer.visible, label: layer.label, clip: layer.clip };
+        // As the group looks, its masks included.
+        merged.tiles = mergeTiles(doc, [layer], true);
         spliceLayers(doc, list, i, 1, [merged], merged.id, t("Merge group"), "merge");
         return;
       }
       if (i <= 0) return;
       const below = list[i - 1];
       if (below.children) return void toast({ kind: "info", title: t("Can't merge into a group"), description: t("Merge the group first, or move the layer into it.") });
+      if (below.adjust || below.fill)
+        return void toast({
+          kind: "info",
+          title: below.adjust ? t("Can't merge into an adjustment layer") : t("Can't merge into a fill layer"),
+          description: below.adjust ? t("It has no pixels to merge into. Merge it down onto a layer instead.") : t("Rasterize it first."),
+        });
       if (!canChange(doc, below, "pixels") || !canChange(doc, layer, "all")) return;
-      const merged: Layer = { ...newLayer(doc, below.name), opacity: below.opacity, blend: below.blend, visible: below.visible, label: below.label };
+      const merged: Layer = { ...newLayer(doc, below.name), opacity: below.opacity, blend: below.blend, visible: below.visible, label: below.label, clip: below.clip };
       merged.tiles = mergeTiles(doc, [below, layer]);
       spliceLayers(doc, list, i - 1, 2, [merged], merged.id, t("Merge down"), "merge");
     }),
@@ -318,6 +340,42 @@ export const layerCommands = {
       const layers = doc.pickedLayers();
       if (!layers.length) return;
       groupLayers(doc, layers, newGroup(doc, nextGroupName(doc)), t("Group layers"));
+    }),
+  /** A new adjustment layer above the active one, its dialog open when it has settings. */
+  addAdjustment: (id: AdjustId) =>
+    withDoc((doc) => {
+      const d = ADJUST[id];
+      const layer: Layer = {
+        ...newLayer(doc, t(d.name)),
+        adjust: { id, params: defaults(d), lut: d.lutFrom?.(defaults(d), colourContext()) ?? null },
+        mask: { tiles: new Array(doc.tileCount).fill(null), fill: 1, enabled: true, linked: true, rev: 0 },
+      };
+      addLayer(doc, layer, doc.placeNew(), t("New adjustment layer"));
+      if (d.params.length || d.dialog) openDialog({ kind: "adjust", docId: doc.id, id });
+    }),
+  /** A new fill layer above the active one, its dialog open. */
+  addFill: (kind: FillKind) =>
+    withDoc((doc) => {
+      const layer: Layer = {
+        ...newLayer(doc, kind === "solid" ? t("Colour fill") : kind === "gradient" ? t("Gradient fill") : t("Pattern fill")),
+        fill: defaultFill(kind),
+        mask: { tiles: new Array(doc.tileCount).fill(null), fill: 1, enabled: true, linked: true, rev: 0 },
+      };
+      addLayer(doc, layer, doc.placeNew(), t("New fill layer"));
+      openDialog({ kind: "fill", docId: doc.id, layerId: layer.id });
+    }),
+  /** Turns a fill, text or shape layer into plain pixels (its masks stay). */
+  rasterize: () =>
+    withDoc((doc, layer) => {
+      if (!layer.fill && !layer.text && !layer.shape) return void toast({ kind: "info", title: t("Nothing to rasterize"), description: t("Fill, text and shape layers can be rasterized.") });
+      if (!canChange(doc, layer, "all")) return;
+      const plain: Layer = { ...layer, mask: undefined, vmask: undefined, clip: false };
+      const tiles = layer.fill ? mergeTiles(doc, [plain], true) : layer.tiles.map((t) => t?.retain() ?? null);
+      const flat: Layer = { ...cloneLayer(layer, layer.name), fill: undefined, text: undefined, shape: undefined };
+      flat.tiles.forEach((t) => t?.release());
+      flat.tiles = tiles;
+      const list = doc.siblingsOf(layer);
+      spliceLayers(doc, list, list.indexOf(layer), 1, [flat], flat.id, t("Rasterize layer"), "layers");
     }),
   /** Clips the active layer to the one below it (a clipping mask), or releases it. */
   clip: () =>
@@ -363,6 +421,23 @@ export const layerCommands = {
   flipH: () => withDoc((doc, layer) => transformLayer(doc, layer, [-1, 0, 0, 1, doc.width, 0], t("Flip layer horizontally"))),
   flipV: () => withDoc((doc, layer) => transformLayer(doc, layer, [1, 0, 0, -1, 0, doc.height], t("Flip layer vertically"))),
 };
+
+// ----- Fill layers -----
+
+/** A new fill of this kind, from the current colours and the gradient tool's colours. */
+export function defaultFill(kind: FillKind): FillSpec {
+  const rgb = (c: { r: number; g: number; b: number }): [number, number, number] => [c.r, c.g, c.b];
+  if (kind === "solid") return { kind, color: rgb(app.primary) };
+  if (kind === "gradient") return { kind, stops: resolveStops(app.gradient.stops, rgb(app.primary), rgb(app.secondary)), shape: app.gradient.kind, angle: 90, scale: 100, reverse: false };
+  return { kind, pattern: "checker", fg: rgb(app.primary), bg: rgb(app.secondary), size: 64, angle: 0 };
+}
+
+/** A fill layer's new settings, as one step (the fill dialog's OK). */
+export function commitFill(doc: Doc, layer: Layer, spec: FillSpec) {
+  if (JSON.stringify(spec) === JSON.stringify(layer.fill)) return;
+  setFillStep(doc, layer, spec, t("Fill layer"));
+  changed();
+}
 
 // ----- Masks -----
 

@@ -9,6 +9,7 @@ export type Dialog =
   | { kind: "new" }
   | { kind: "export"; docId: number }
   | { kind: "layer-props"; docId: number; layerId: number }
+  | { kind: "fill"; docId: number; layerId: number }
   | { kind: "settings"; section?: "general" | "updates" }
   | { kind: "shortcuts" }
   | { kind: "about" }

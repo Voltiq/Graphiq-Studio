@@ -14,7 +14,7 @@
 import { getGpu, T, takeTileTexture } from "./context";
 import type { AdjustView, Doc, Layer } from "./document";
 import { bindTarget, createProgram, createTexture, type Program } from "./gl";
-import { FULL } from "./selection";
+import { FULL, type MaskTile } from "./selection";
 import { Tile } from "./tile";
 import { gradientLut, isIdentityLut, type Lut } from "./tone";
 
@@ -690,12 +690,23 @@ function bindLut(lut: Lut) {
 
 /** Renders tile `idx` of `layer` adjusted into `target`. */
 function renderTile(doc: Doc, layer: Layer, d: AdjustDef, params: Params, idx: number, target: WebGLTexture, lut?: Lut | null) {
+  const src = layer.tiles[idx];
+  renderFrom(doc, d, params, idx, src ? src.tex() : null, doc.selection ? doc.selection.tiles[idx] : FULL, target, lut);
+}
+
+/**
+ * Tile `idx` of what an adjustment layer sits on (`back`), adjusted, into
+ * `target`. Leaves another program in use: the caller binds its own again.
+ */
+export function adjustBackdrop(doc: Doc, d: AdjustDef, params: Params, lut: Lut | null, idx: number, back: WebGLTexture, target: WebGLTexture) {
+  renderFrom(doc, d, params, idx, back, FULL, target, lut);
+}
+
+function renderFrom(doc: Doc, d: AdjustDef, params: Params, idx: number, src: WebGLTexture | null, mask: MaskTile, target: WebGLTexture, lut?: Lut | null) {
   const g = getGpu();
   const { gl } = g;
   const prog = program(d);
   const u = prog.u;
-  const src = layer.tiles[idx];
-  const mask = doc.selection ? doc.selection.tiles[idx] : FULL;
   const r = doc.tileRect(idx);
   gl.useProgram(prog.program);
   gl.bindVertexArray(g.quad);
@@ -704,7 +715,7 @@ function renderTile(doc: Doc, layer: Layer, d: AdjustDef, params: Params, idx: n
   gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_2D, mask && mask !== FULL ? mask : null);
   gl.activeTexture(gl.TEXTURE0);
-  gl.bindTexture(gl.TEXTURE_2D, src ? src.tex() : null);
+  gl.bindTexture(gl.TEXTURE_2D, src);
   gl.uniform1i(u.u_src, 0);
   gl.uniform1i(u.u_hasSrc, src ? 1 : 0);
   gl.uniform1i(u.u_mask, 1);

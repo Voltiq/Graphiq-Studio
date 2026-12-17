@@ -56,7 +56,7 @@ export function kindIcon(kind: GradientKind): string {
 }
 
 /** A hex colour typed in; takes effect on six digits, Enter or leaving the field. */
-function HexField({ value, onChange }: { value: string; onChange: (c: [number, number, number]) => void }) {
+export function HexField({ value, onChange }: { value: string; onChange: (c: [number, number, number]) => void }) {
   const [text, setText] = useState(value.replace("#", ""));
   const take = (v: string) => {
     const c = hexToRgb(v);

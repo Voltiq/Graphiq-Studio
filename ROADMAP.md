@@ -252,12 +252,17 @@ layer is copied for the preview; letting go makes the step in 0.29–0.37 s. A p
 - [x] Layer groups (nesting, pass-through), lock pixels / position / all, colour labels
 - [x] Layer masks (paint black / white, `Alt+click` to view, link / unlink), vector masks
 - [x] Clipping masks (`Ctrl+Alt+G`)
-- [ ] Adjustment layers for every adjustment, editable at any time
+- [x] Adjustment layers for every adjustment, editable at any time
 - [ ] Live filters (smart filters) with their own masks and blend modes, re-editable
-- [ ] Fill layers: solid colour, gradient, pattern
+- [x] Fill layers: solid colour, gradient, pattern
 - [ ] Layer effects: drop shadow, inner shadow, outer / inner glow, stroke, bevel, colour / gradient overlay
 - [ ] **Edit stack**: one panel that lists every non-destructive step on a layer in order, with on / off,
       reorder, and a solo view of each step
+
+**Measured for v0.6.3** (8000 × 6000, test build, real input): dragging a slider in an adjustment layer's
+dialog (Hue / saturation) or a fill layer's (a gradient's angle) keeps frames at 7 ms (median; p95 7), the
+same as the Hue / saturation dialog on a layer's own pixels. The picture catches up a few tiles a frame.
+Painting under an adjustment layer or a 50 % gradient fill keeps 7 ms (p95 8).
 
 **Measured for v0.6.2** (8000 × 6000, test build, real input): painting a clipped layer with a 600 px brush
 keeps frames at 7 ms (median; p95 8), the same as painting its base. Clipping or releasing redraws in one

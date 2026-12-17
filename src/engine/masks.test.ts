@@ -91,3 +91,17 @@ describe("layer masks", () => {
     expect(doc.locked(view, "pixels")).toBe(true);
   });
 });
+
+describe("adjustment layers", () => {
+  it("changes its settings as one step, and redraws everything below", async () => {
+    const { setAdjustStep } = await import("./document");
+    const { doc, layer } = docWithLayer();
+    layer.adjust = { id: "invert", params: {}, lut: null };
+    doc.dirty.clear();
+    setAdjustStep(doc, layer, { id: "invert", params: { x: 1 }, lut: null }, "Invert");
+    expect(doc.dirty.size).toBe(doc.tileCount);
+    expect(layer.adjust.params.x).toBe(1);
+    doc.history.undo();
+    expect(layer.adjust.params.x).toBeUndefined();
+  });
+});

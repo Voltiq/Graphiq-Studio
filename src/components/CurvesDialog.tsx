@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { adjustState } from "../state/adjust";
 import { ADJUST } from "../engine/adjust";
 import type { Doc } from "../engine/document";
 import { readPixel } from "../engine/renderer";
@@ -58,7 +59,7 @@ function addPoint(points: CurvePoints, x: number, y: number): [CurvePoints, numb
  * it; arrows nudge the selected one. A click on the picture adds a point at that pixel's tone.
  */
 export function CurvesDialog({ doc }: { doc: Doc }) {
-  const [curves, setCurves] = useState<Curves>(() => structuredClone(lastCurves ?? straightCurves()));
+  const [curves, setCurves] = useState<Curves>(() => structuredClone(adjustState<Curves>(doc, ADJUST.curves) ?? lastCurves ?? straightCurves()));
   const [channel, setChannel] = useState<Channel>("rgb");
   const [selected, setSelected] = useState<number | null>(null);
   const [preview, setPreview] = useState(true);
@@ -150,8 +151,8 @@ export function CurvesDialog({ doc }: { doc: Doc }) {
 
   const pick = (e: React.PointerEvent) => {
     const pos = imageAt(doc, e.clientX, e.clientY);
-    const layer = doc.target;
-    if (!pos || !layer) return;
+    const layer = doc.target?.adjust ? null : (doc.target ?? null);
+    if (!pos || !doc.target) return;
     const px = readPixel(doc, pos[0], pos[1], layer);
     if (!px || !px[3]) return;
     const v = channel === "rgb" ? Math.round(px[0] * 0.299 + px[1] * 0.587 + px[2] * 0.114) : px[{ r: 0, g: 1, b: 2 }[channel]];
@@ -163,7 +164,7 @@ export function CurvesDialog({ doc }: { doc: Doc }) {
   const finish = (ok: boolean) => {
     if (ok) {
       lastCurves = structuredClone(curves);
-      apply();
+      apply(structuredClone(curves));
     }
     closeDialog();
   };

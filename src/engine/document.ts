@@ -16,6 +16,9 @@ import { T } from "./context";
 import { History, type Step } from "./history";
 import { Tile } from "./tile";
 import type { Selection } from "./selection";
+import type { AdjustId, Params } from "./adjust";
+import type { Lut } from "./tone";
+import type { FillSpec } from "./fills";
 
 export interface Layer {
   id: number;
@@ -47,6 +50,19 @@ export interface Layer {
   vmask?: VectorMask;
   /** Clipped to the layer below (a clipping mask): shows only where that layer has pixels. */
   clip?: boolean;
+  /** An adjustment layer: no pixels of its own, it adjusts what's below it. Replaced, never changed in place. */
+  adjust?: LayerAdjust;
+  /** A fill layer: a colour, gradient or pattern over the whole canvas, drawn from these settings. Replaced, never changed in place. */
+  fill?: FillSpec;
+}
+
+export interface LayerAdjust {
+  id: AdjustId;
+  params: Params;
+  /** The lookup table it maps through (Levels, Curves, Gradient map and the like), made from its values. */
+  lut: Lut | null;
+  /** What its own dialog edits, for those that aren't values (Levels, Curves). */
+  state?: unknown;
 }
 
 /**
@@ -224,10 +240,25 @@ export class Doc {
   activeId = 0;
   /** Other layers picked along with the active one in the Layers panel (Ctrl+click, Shift+click). */
   picked = new Set<number>();
+  /** A dialog is changing a layer's settings live (an adjustment layer's): redraws come in small steps, oldest first. */
+  previewing = false;
+  /** The layer whose mask is being edited or shown: it holds only while that layer stays active. */
+  private maskEditFor: number | null = null;
+  private maskViewFor: number | null = null;
   /** The tools paint, fill, adjust and filter the active layer's mask rather than its pixels. */
-  maskEditing = false;
+  get maskEditing(): boolean {
+    return this.maskEditFor !== null && this.maskEditFor === this.activeId;
+  }
+  set maskEditing(on: boolean) {
+    this.maskEditFor = on ? this.activeId : null;
+  }
   /** The canvas shows the active layer's mask in grey instead of the image (Alt+click its thumbnail). */
-  viewMask = false;
+  get viewMask(): boolean {
+    return this.maskViewFor !== null && this.maskViewFor === this.activeId;
+  }
+  set viewMask(on: boolean) {
+    this.maskViewFor = on ? this.activeId : null;
+  }
   history = new History();
   /** History position at the last save, or -1 when it has never been saved as it is. */
   savedAt = 0;
@@ -385,6 +416,8 @@ export class Doc {
   /** Marks the tiles where a layer (or a group's layers) has pixels: all a change to its opacity or mode can affect. */
   markLayerDirty(layer: Layer) {
     const mark = (l: Layer) => {
+      // An adjustment layer changes everything below it, and a fill layer covers everything.
+      if (l.adjust || l.fill) return this.markAllDirty();
       l.tiles.forEach((t, i) => t && this.dirty.add(i));
       l.children?.forEach(mark);
     };
@@ -812,6 +845,30 @@ export function maskChange(doc: Doc, layer: Layer, after: LayerMask | undefined,
     redo: () => put(after),
     dispose: (applied) => releaseMask(applied ? b : after),
   };
+}
+
+/** Gives an adjustment layer new settings, as one step. */
+export function setAdjustStep(doc: Doc, layer: Layer, after: LayerAdjust, label: string, icon = "sliders-horizontal") {
+  const before = layer.adjust;
+  const put = (a: LayerAdjust | undefined) => {
+    layer.adjust = a;
+    layer.rev++;
+    doc.markAllDirty();
+  };
+  put(after);
+  commit(doc, { label, icon, undo: () => put(before), redo: () => put(after), dispose: () => {} });
+}
+
+/** Gives a fill layer new settings, as one step. */
+export function setFillStep(doc: Doc, layer: Layer, after: FillSpec, label: string, icon = "paint-bucket") {
+  const before = layer.fill;
+  const put = (f: FillSpec | undefined) => {
+    layer.fill = f;
+    layer.rev++;
+    doc.markAllDirty();
+  };
+  put(after);
+  commit(doc, { label, icon, undo: () => put(before), redo: () => put(after), dispose: () => {} });
 }
 
 /** Turns a mask on or off, or links or unlinks it, as one step. */

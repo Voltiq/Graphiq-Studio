@@ -1,26 +1,25 @@
 /* What the Levels and Curves dialogs share: the canvas preview, the histogram, the channel switch, triangle handles. */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AdjustPreview, type AdjustDef } from "../engine/adjust";
+import type { AdjustDef } from "../engine/adjust";
 import type { Doc } from "../engine/document";
 import { layerHistogram } from "../engine/histogram";
 import { binHeights, channelBins, type Channel, type Histogram, type Lut } from "../engine/tone";
 import { t } from "../lib/i18n";
 import { cx } from "../lib/utils";
-import { applyAdjustment } from "../state/adjust";
+import { finishAdjust, previewAdjust, type LivePreview } from "../state/adjust";
 import { changed } from "../state/editor";
 import { Segmented } from "./ui/Controls";
 
 /** Shows `lut` on the canvas while the dialog is open; returns what OK calls to make it a history step. */
-export function useLutPreview(doc: Doc, def: AdjustDef, lut: Lut, on: boolean): () => void {
-  const live = useRef<AdjustPreview | null>(null);
+export function useLutPreview(doc: Doc, def: AdjustDef, lut: Lut, on: boolean): (state?: unknown) => void {
+  const live = useRef<LivePreview | null>(null);
   const lutRef = useRef(lut);
   lutRef.current = lut;
 
   useEffect(() => {
-    const layer = doc.active;
-    if (!layer) return;
-    const p = new AdjustPreview(doc, layer, def, {}, lutRef.current);
+    const p = previewAdjust(doc, def, {}, lutRef.current);
+    if (!p) return;
     live.current = p;
     changed();
     return () => {
@@ -35,11 +34,11 @@ export function useLutPreview(doc: Doc, def: AdjustDef, lut: Lut, on: boolean): 
     changed();
   }, [lut, on]);
 
-  return () => {
+  return (state?: unknown) => {
     // The preview stands down first, so the step is made from the layer's own tiles.
     live.current?.dispose();
     live.current = null;
-    applyAdjustment(def, {}, lutRef.current);
+    finishAdjust(def, {}, lutRef.current, state);
   };
 }
 
@@ -48,7 +47,8 @@ export function useHistogram(doc: Doc): Histogram | null {
   const [hist, setHist] = useState<Histogram | null>(null);
   useEffect(() => {
     const layer = doc.active;
-    if (!layer) return;
+    // An adjustment layer has no pixels: its dialog shows nothing behind the controls.
+    if (!layer || layer.adjust) return;
     const timer = window.setTimeout(() => setHist(layerHistogram(doc, layer)), 0);
     return () => window.clearTimeout(timer);
   }, [doc]);

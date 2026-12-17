@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.6.3 — 2026-12-17
+
+Adjustment layers and fill layers.
+
+### Added
+- **Adjustment layers** for every adjustment: Levels, Curves, Brightness / contrast, Hue / saturation,
+  Exposure, Vibrance, White balance, Colour balance, Channel mixer, Photo filter, Selective colour,
+  Gradient map, Black and white, Sepia, Invert, Posterize, Threshold and the rest. Add one with the
+  half-circle button in the Layers panel or Layers ▸ New adjustment layer. It changes everything below it
+  without touching any pixels.
+- Double-click its thumbnail, or pick the same adjustment from the Adjustments menu, to change its
+  settings at any time. The dialog opens where you left it (Levels and Curves included) and shows the
+  change live; Cancel leaves it as it was.
+- Each comes with a mask: paint black to hide the adjustment from parts of the picture. Opacity, blend
+  modes, clipping (to adjust one layer only) and groups all work with it. Merge down bakes it into the
+  layer below.
+- **Fill layers**: a solid colour, a gradient (any of the six shapes, at an angle and scale, from the
+  gradient tool's colours or a preset) or a pattern (checkerboard, stripes, dots, grid, diamonds or
+  waves, in two colours, at any size and angle) over the whole canvas. Add one from the same Layers panel
+  button or Layers ▸ New fill layer. Double-click its thumbnail to change it, live. Like adjustment
+  layers they hold no pixels, so they cost no memory and stay sharp at any canvas size, and each comes
+  with a mask.
+- **Rasterize layer** (Layers menu) turns a fill, text or shape layer into plain pixels and keeps its
+  masks.
+
+### Fixed
+- Merging a group with a mask lost the mask's effect; the merged layer now looks as the group did.
+- A layer's mask stayed the paint target after undo or redo picked another layer.
+
 ## 0.6.2 — 2026-12-17
 
 Clipping masks.

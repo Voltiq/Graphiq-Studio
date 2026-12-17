@@ -1,5 +1,6 @@
 import { Pipette } from "lucide-react";
 import { useMemo, useState } from "react";
+import { adjustState } from "../state/adjust";
 import { ADJUST } from "../engine/adjust";
 import type { Doc } from "../engine/document";
 import { readPixel } from "../engine/renderer";
@@ -35,7 +36,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
  * from a pixel of the picture; Auto stretches each channel to its own range.
  */
 export function LevelsDialog({ doc }: { doc: Doc }) {
-  const [levels, setLevels] = useState<Levels>(() => structuredClone(lastLevels ?? neutralLevels()));
+  const [levels, setLevels] = useState<Levels>(() => structuredClone(adjustState<Levels>(doc, ADJUST.levels) ?? lastLevels ?? neutralLevels()));
   const [channel, setChannel] = useState<Channel>("rgb");
   const [preview, setPreview] = useState(true);
   const [picker, setPicker] = useState<HandleKind | null>(null);
@@ -55,8 +56,9 @@ export function LevelsDialog({ doc }: { doc: Doc }) {
 
   const pick = (e: React.PointerEvent) => {
     const at = imageAt(doc, e.clientX, e.clientY);
-    const layer = doc.target;
-    if (!at || !layer || !picker) return;
+    // An adjustment layer's picker reads the picture.
+    const layer = doc.target?.adjust ? null : (doc.target ?? null);
+    if (!at || !doc.target || !picker) return;
     const px = readPixel(doc, at[0], at[1], layer);
     if (!px || !px[3]) return;
     setLevels((l) => {
@@ -81,7 +83,7 @@ export function LevelsDialog({ doc }: { doc: Doc }) {
   const finish = (ok: boolean) => {
     if (ok) {
       lastLevels = structuredClone(levels);
-      apply();
+      apply(structuredClone(levels));
     }
     closeDialog();
   };

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AdjustPreview, defaults, type AdjustDef, type Params } from "../engine/adjust";
+import { defaults, type AdjustDef, type Params } from "../engine/adjust";
 import type { Doc } from "../engine/document";
 import { t } from "../lib/i18n";
-import { applyAdjustment, colourContext, lastParams } from "../state/adjust";
+import { adjustLayer, colourContext, finishAdjust, lastParams, previewAdjust, type LivePreview } from "../state/adjust";
 import { closeDialog } from "../state/dialogs";
 import { changed } from "../state/editor";
 import { Modal } from "./Modal";
@@ -26,10 +26,10 @@ const lutGradient = (lut: Uint8Array) => {
  * defaults. OK makes it one history step on the active layer.
  */
 export function AdjustDialog({ doc, def }: { doc: Doc; def: AdjustDef }) {
-  const [values, setValues] = useState<Params>(() => ({ ...defaults(def), ...lastParams[def.id] }));
+  const [values, setValues] = useState<Params>(() => ({ ...defaults(def), ...(adjustLayer(doc, def)?.adjust?.params ?? lastParams[def.id]) }));
   const [preview, setPreview] = useState(true);
   const [group, setGroup] = useState(def.defaultGroup ?? def.groups?.[0]?.key ?? "");
-  const live = useRef<AdjustPreview | null>(null);
+  const live = useRef<LivePreview | null>(null);
   const valuesRef = useRef(values);
   valuesRef.current = values;
   const lut = useMemo(() => def.lutFrom?.(values, colourContext()) ?? null, [def, values]);
@@ -37,9 +37,8 @@ export function AdjustDialog({ doc, def }: { doc: Doc; def: AdjustDef }) {
   lutRef.current = lut;
 
   useEffect(() => {
-    const layer = doc.target;
-    if (!layer) return;
-    const p = new AdjustPreview(doc, layer, def, valuesRef.current, lutRef.current);
+    const p = previewAdjust(doc, def, valuesRef.current, lutRef.current);
+    if (!p) return;
     live.current = p;
     changed();
     return () => {
@@ -60,7 +59,7 @@ export function AdjustDialog({ doc, def }: { doc: Doc; def: AdjustDef }) {
       // The preview stands down first, so the step is made from the layer's own tiles.
       live.current?.dispose();
       live.current = null;
-      applyAdjustment(def, valuesRef.current, lutRef.current);
+      finishAdjust(def, valuesRef.current, lutRef.current);
     }
     closeDialog();
   };

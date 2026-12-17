@@ -9,6 +9,8 @@
  */
 
 import { BLEND_INDEX } from "./blend";
+import { ADJUST, adjustBackdrop, isIdentity } from "./adjust";
+import { renderFill } from "./fills";
 import { bindFrame, getGpu, giveMaskTexture, giveTileTexture, presentFrame, T, takeMaskTexture, takeTileTexture } from "./context";
 import { DAB_STRIDE } from "./dynamics";
 import { tipImage } from "./tips";
@@ -263,6 +265,7 @@ const hasMask = (c: Composer, l: Layer) => !c.noMasks && (!!l.mask?.enabled || (
 /** Whether a layer shows anything in the tile. */
 function shows(c: Composer, l: Layer): boolean {
   if ((!l.visible && !c.force?.has(l)) || l.opacity <= 0) return false;
+  if (l.adjust || l.fill) return true;
   if (l.children) return l.children.some((k) => shows(c, k));
   if (l.tiles[c.idx]) return true;
   if (!c.live) return false;
@@ -273,9 +276,20 @@ function shows(c: Composer, l: Layer): boolean {
   return !!((s && s.layerId === l.id && s.tiles.has(idx) && s.mode !== 2) || (f && f.layerId === l.id && f.tile(idx)) || (adj?.touchesEmpty && adj.layerId === l.id));
 }
 
+let fillScratch: WebGLTexture | null = null;
+
 function leafPass(c: Composer, l: Layer): Pass {
   const base = c.base === l;
   const pass: Pass = { tile: l.tiles[c.idx], opacity: base ? 1 : l.opacity, mode: base ? 0 : BLEND_INDEX[l.blend] };
+  if (l.fill) {
+    // Drawn from its settings into a scratch tile, used straight away by the pass.
+    fillScratch ??= takeTileTexture();
+    renderFill(c.doc, l.fill, c.idx, fillScratch);
+    resumePasses();
+    pass.srcTex = fillScratch;
+    c.passes++;
+    return pass;
+  }
   if (!c.live) return pass;
   const { doc, idx } = c;
   const s = doc.stroke;
@@ -299,10 +313,40 @@ function leafWithMasks(c: Composer, l: Layer): Pass {
  * when given, else into a temporary texture; the result is returned. `back` is the caller's: it's
  * never given back here, but textures made along the way are.
  */
+/** Back to compositing after another program drew (an adjustment layer's). */
+function resumePasses() {
+  const g = getGpu();
+  const { gl } = g;
+  gl.useProgram(g.composite.program);
+  gl.bindVertexArray(g.quad);
+  gl.disable(gl.BLEND);
+}
+
+/**
+ * An adjustment layer's pass: what's below (`back`) adjusted, faded in by its
+ * opacity and masks. Null where it changes nothing (nothing below, or settings
+ * that change nothing).
+ */
+function adjustPass(c: Composer, l: Layer, back: WebGLTexture | null, temps: WebGLTexture[]): Pass | null {
+  const a = l.adjust!;
+  const d = ADJUST[a.id];
+  if (!back || isIdentity(d, a.params, a.lut)) return null;
+  const tex = takeTileTexture();
+  temps.push(tex);
+  adjustBackdrop(c.doc, d, a.params, a.lut, c.idx, back, tex);
+  resumePasses();
+  c.passes += d.cost ?? 1;
+  // Normal mixes towards the adjusted picture, keeping its coverage; other modes blend it over.
+  const pass: Pass = { tile: null, srcTex: tex, opacity: l.opacity, mode: BLEND_INDEX[l.blend], lerp: l.blend === "normal" };
+  maskInto(c, l, pass);
+  return pass;
+}
+
 /** A layer's own look for this tile (a group's layers composed on their own) as a pass, its masks on. */
-function isolatedPass(c: Composer, l: Layer, temps: WebGLTexture[]): Pass {
+function isolatedPass(c: Composer, l: Layer, temps: WebGLTexture[], back: WebGLTexture | null = null): Pass {
   let pass: Pass;
-  if (l.children) {
+  if (l.adjust) pass = adjustPass(c, l, back, temps) ?? { tile: null, srcTex: null, opacity: 0, mode: 0 };
+  else if (l.children) {
     const inner = composeList(c, l.children, null, null);
     temps.push(inner);
     pass = { tile: null, srcTex: inner, opacity: l.opacity, mode: BLEND_INDEX[l.blend] };
@@ -326,7 +370,7 @@ function composeClipped(c: Composer, base: Layer, clipped: Layer[], back: WebGLT
   drawPass(null, basePass, cur);
   c.passes++;
   for (const k of clipped) {
-    const pass = isolatedPass(c, k, temps);
+    const pass = isolatedPass(c, k, temps, cur);
     pass.clip = true;
     const next = takeTileTexture();
     drawPass(cur, pass, next);
@@ -372,7 +416,12 @@ function composeList(c: Composer, list: Layer[], back: WebGLTexture | null, out:
   units.forEach(({ layer: l, clipped }, i) => {
     const to = out && i === units.length - 1 ? out : takeTileTexture();
     if (clipped.length) composeClipped(c, l, clipped, cur, to);
-    else if (!l.children) {
+    else if (l.adjust) {
+      const temps: WebGLTexture[] = [];
+      drawPass(cur, adjustPass(c, l, cur, temps) ?? { tile: null, srcTex: null, opacity: 0, mode: 0 }, to);
+      for (const t of temps) giveTileTexture(t);
+      c.passes++;
+    } else if (!l.children) {
       drawPass(cur, leafWithMasks(c, l), to);
       c.passes++;
     } else if (l.passThrough && l.opacity >= 1 && c.base !== l && !hasMask(c, l)) {
@@ -493,7 +542,7 @@ export function processDirty(doc: Doc, visible: number[] | null, budget = 600, m
   const until = performance.now() + ms;
   let order: number[];
   if (!visible) order = [...doc.dirty];
-  else if (doc.adjusting) {
+  else if (doc.adjusting || doc.previewing) {
     // A preview marks the same tiles again on every change: oldest first (the set keeps the order
     // tiles were marked in), so the ones at the bottom aren't left behind while a slider moves.
     const shown = new Set(visible);

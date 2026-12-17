@@ -233,6 +233,17 @@ function commandList(): Command[] {
       enabled: hasDoc,
       run: () => runAdjustment(d),
     })),
+    { id: "layer.fill.solid", label: t("New colour fill layer"), icon: "paint-bucket", enabled: hasDoc, run: () => layerCommands.addFill("solid") },
+    { id: "layer.fill.gradient", label: t("New gradient fill layer"), icon: "blend", enabled: hasDoc, run: () => layerCommands.addFill("gradient") },
+    { id: "layer.fill.pattern", label: t("New pattern fill layer"), icon: "grid-3x3", enabled: hasDoc, run: () => layerCommands.addFill("pattern") },
+    { id: "layer.rasterize", label: t("Rasterize layer"), enabled: () => { const l = activeDoc()?.active; return !!(l?.fill || l?.text || l?.shape); }, run: layerCommands.rasterize },
+    ...ADJUSTMENTS.map((d) => ({
+      id: `layer.adjust.${d.id}`,
+      label: t("New {0} layer", t(d.name)),
+      icon: d.icon,
+      enabled: hasDoc,
+      run: () => layerCommands.addAdjustment(d.id),
+    })),
     ...AUTO.map((a) => ({ id: `adjust.${a.id}`, label: t(a.name), icon: a.icon, keys: a.keys, enabled: hasDoc, run: () => runAuto(a.id) })),
 
     // Effects
@@ -299,7 +310,7 @@ export const MENUS: { id: string; label: string; items: MenuEntry[] }[] = [
   {
     id: "layers",
     label: "Layers",
-    items: ["layer.new", "layer.duplicate", "layer.delete", "layer.mergeDown", "-", "layer.newGroup", "layer.group", "layer.ungroup", "-", "layer.clip", { label: "Layer mask", icon: "square-dashed", items: ["mask.add", "mask.addHide", "-", "mask.edit", "mask.view", "-", "mask.toggle", "mask.invert", "mask.link", "-", "mask.apply", "mask.delete"] }, { label: "Vector mask", icon: "pen-tool", items: ["mask.addVector", "mask.toggleVector", "mask.deleteVector"] }, "-", "layer.toggle", "layer.flipH", "layer.flipV", "-", "layer.up", "layer.down", "-", "layer.properties"],
+    items: ["layer.new", "layer.duplicate", "layer.delete", "layer.mergeDown", "-", "layer.newGroup", "layer.group", "layer.ungroup", "-", { label: "New fill layer", icon: "paint-bucket", items: ["layer.fill.solid", "layer.fill.gradient", "layer.fill.pattern"] }, { label: "New adjustment layer", icon: "contrast", items: ADJUST_MENU.map((id) => (id === "-" ? "-" : `layer.adjust.${id}`)) }, "layer.clip", "layer.rasterize", { label: "Layer mask", icon: "square-dashed", items: ["mask.add", "mask.addHide", "-", "mask.edit", "mask.view", "-", "mask.toggle", "mask.invert", "mask.link", "-", "mask.apply", "mask.delete"] }, { label: "Vector mask", icon: "pen-tool", items: ["mask.addVector", "mask.toggleVector", "mask.deleteVector"] }, "-", "layer.toggle", "layer.flipH", "layer.flipV", "-", "layer.up", "layer.down", "-", "layer.properties"],
   },
   { id: "help", label: "Help", items: ["help.shortcuts", "help.updates", "-", "help.about"] },
 ];

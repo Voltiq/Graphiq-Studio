@@ -13,6 +13,7 @@ import { ImageDown } from "lucide-react";
 import { ColorPicker } from "./components/ColorPicker";
 import { CommandPalette } from "./components/CommandPalette";
 import { ExportDialog, LayerPropertiesDialog, NewImageDialog, QuestionDialog, ShortcutsDialog } from "./components/Dialogs";
+import { FillDialog } from "./components/FillDialog";
 import { BrushPanel } from "./components/BrushPanel";
 import { applyPenInput, penFocus } from "./state/pen";
 import { nextShapeKind } from "./state/shapes";
@@ -327,6 +328,11 @@ function DialogHost() {
       case "export":
         body = doc ? <ExportDialog doc={doc} /> : null;
         break;
+      case "fill": {
+        const layer = doc?.layer(dialog.layerId);
+        body = doc && layer?.fill ? <FillDialog doc={doc} layer={layer} /> : null;
+        break;
+      }
       case "layer-props": {
         const layer = doc?.layer(dialog.layerId);
         body = doc && layer ? <LayerPropertiesDialog doc={doc} layer={layer} /> : null;
