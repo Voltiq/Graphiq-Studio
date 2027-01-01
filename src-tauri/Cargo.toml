@@ -39,7 +39,7 @@ png = "0.18"
 # the same memory on both sides, instead of copies through the IPC (which
 # moves about 55 MB/s). The versions are the ones Tauri's wry uses.
 webview2-com = "0.39"
-windows-core = "0.62"
+windows-core = "0.101"
 
 [profile.release]
 lto = true
